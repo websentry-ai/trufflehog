@@ -29,8 +29,14 @@ def request(operation, data):
         raise ValueError('Expected a staging HTTPS origin')
     data['run_id'] = os.environ['RUN_KEY']
     url = f'{origin.scheme}://{origin.netloc}/api/v1/dlp-enhancer/{REPO}/{operation}/'
+    edge_token = os.environ.get('EDGE_TOKEN')
+    if not edge_token:
+        sys.exit('Missing staging secret DLP_ENHANCER_EDGE_TOKEN.')
     req = Request(url, data=json.dumps(data).encode(), headers={
-        'Content-Type': 'application/json', 'Authorization': 'Bearer ' + os.environ['BACKEND_TOKEN']})
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + os.environ['BACKEND_TOKEN'],
+        'X-DLP-Enhancer-Token': edge_token,
+    })
     for attempt in range(4):
         try:
             with build_opener(NoRedirect()).open(req, timeout=30) as response:
