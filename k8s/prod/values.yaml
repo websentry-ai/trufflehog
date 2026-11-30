@@ -2,7 +2,7 @@
 
 image:
   repository: 228304386839.dkr.ecr.us-west-2.amazonaws.com/k8s/trufflehog
-  tag: "881b3e01f8a565f9cbd4a08edf418ccb4e73507f"
+  tag: "7097b35175b62b7693d7da3b60262a7fdafad4ad"
 
 externalSecret:
   enabled: true
