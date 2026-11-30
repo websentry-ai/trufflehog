@@ -1,0 +1,34 @@
+name: DLP Enhancer failure alert
+
+on:
+  workflow_run:
+    workflows: ['DLP Enhancer staging']
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Post failed run to Slack
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL: C0CLYTFTRBQ # dlp-enhancer-factory
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          : "${SLACK_BOT_TOKEN:?Missing SLACK_BOT_TOKEN}"
+          message="DLP Enhancer failed in ${GITHUB_REPOSITORY} (${RUN_EVENT}, run #${RUN_NUMBER}, attempt ${RUN_ATTEMPT}). <${RUN_URL}/attempts/${RUN_ATTEMPT}|View failed run>"
+          curl --silent --show-error --fail --max-time 30 \
+            -H "Authorization: Bearer ${SLACK_BOT_TOKEN}" \
+            --data-urlencode "channel=${SLACK_CHANNEL}" \
+            --data-urlencode "text=${message}" \
+            --data-urlencode 'unfurl_links=false' \
+            https://slack.com/api/chat.postMessage |
+            jq -e 'if .ok then true else error(.error // "Slack rejected the message") end'
