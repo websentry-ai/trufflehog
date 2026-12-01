@@ -49,6 +49,7 @@ jobs:
           RUN_KEY: ${{ github.run_id }}.${{ github.run_attempt }}
           BACKEND_ORIGIN: ${{ vars.DLP_ENHANCER_BACKEND_ORIGIN }}
           BACKEND_TOKEN: ${{ secrets.DLP_ENHANCER_BACKEND_TOKEN }}
+          EDGE_TOKEN: ${{ secrets.DLP_ENHANCER_EDGE_TOKEN }}
           STAGING_SHA: ${{ steps.checkout.outputs.commit }}
           TRIAL: 'false'
         run: python3 .github/dlp-enhancer/handoff.py claim
@@ -79,6 +80,7 @@ jobs:
           RUN_KEY: ${{ needs.claim.outputs.key }}
           BACKEND_ORIGIN: ${{ vars.DLP_ENHANCER_BACKEND_ORIGIN }}
           BACKEND_TOKEN: ${{ secrets.DLP_ENHANCER_BACKEND_TOKEN }}
+          EDGE_TOKEN: ${{ secrets.DLP_ENHANCER_EDGE_TOKEN }}
           STAGING_SHA: ${{ needs.claim.outputs.driver }}
           TRIAL: 'false'
         run: python3 .github/dlp-enhancer/handoff.py claim
@@ -134,6 +136,7 @@ jobs:
           RUN_KEY: ${{ needs.claim.outputs.key }}
           BACKEND_ORIGIN: ${{ vars.DLP_ENHANCER_BACKEND_ORIGIN }}
           BACKEND_TOKEN: ${{ secrets.DLP_ENHANCER_BACKEND_TOKEN }}
+          EDGE_TOKEN: ${{ secrets.DLP_ENHANCER_EDGE_TOKEN }}
           STAGING_SHA: ${{ needs.claim.outputs.driver }}
           TRIAL: 'false'
         run: python3 .github/dlp-enhancer/handoff.py claim
@@ -168,6 +171,7 @@ jobs:
           RUN_KEY: ${{ needs.claim.outputs.key }}
           BACKEND_ORIGIN: ${{ vars.DLP_ENHANCER_BACKEND_ORIGIN }}
           BACKEND_TOKEN: ${{ secrets.DLP_ENHANCER_BACKEND_TOKEN }}
+          EDGE_TOKEN: ${{ secrets.DLP_ENHANCER_EDGE_TOKEN }}
           PR_NUMBER: ${{ needs.publish.outputs.pr }}
           CLOSED_PR_NUMBER: ${{ needs.publish.outputs.closed_pr }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
