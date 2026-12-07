@@ -71,9 +71,9 @@ jobs:
           # the pre-cutover mutable string, which is what the first v2 deploy
           # replaces and a v1 fallback would restore.
           BADTAG="$(printf '%s\n' "$CHANGED" | grep -E '^\+' \
-                      | grep -vE '^\+[[:space:]]*tag:[[:space:]]*"?([0-9a-f]{40}|staging)"?[[:space:]]*$' || true)"
+                      | grep -vE '^\+[[:space:]]*tag:[[:space:]]*"?([0-9a-f]{40}(@sha256:[0-9a-f]{64})?|staging)"?[[:space:]]*$' || true)"
           if [ -n "$BADTAG" ]; then
-            echo "::error::${REF} pins an image tag that is neither a 40-hex sha nor \"staging\":"
+            echo "::error::${REF} pins an image tag that is neither a 40-hex sha (optionally @sha256:<digest>) nor \"staging\":"
             printf '%s\n' "$BADTAG" | awk '{print "::error::  " $0}'
             return 1
           fi
