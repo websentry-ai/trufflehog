@@ -406,6 +406,7 @@ jobs:
           provenance: false
 
       - name: Verify ECR image manifest
+        id: ecr
         if: github.event_name != 'pull_request' && (needs.resolve.outputs.deploy == 'true')
         env:
           GIT_SHA: ${{ steps.meta.outputs.sha }}
@@ -434,7 +435,8 @@ jobs:
               # A missing tag is a successful call returning "None", which is
               # why the emptiness check is separate from the exit status.
               if [ -n "$OUT" ] && [ "$OUT" != "None" ]; then
-                echo "✓ Image manifest in ECR: ${OUT}"; exit 0
+                echo "✓ Image manifest in ECR: ${OUT}"
+                echo "digest=${OUT}" >> "$GITHUB_OUTPUT"; exit 0
               fi
               echo "Waiting for ECR manifest ($i/12)..."
             else
@@ -458,24 +460,32 @@ jobs:
           BRANCH: ${{ needs.resolve.outputs.branch }}
           VALUES_FILE: ${{ needs.resolve.outputs.values_file }}
           GIT_SHA: ${{ steps.meta.outputs.sha }}
+          DIGEST: ${{ steps.ecr.outputs.digest }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -uo pipefail
           [ -f "$VALUES_FILE" ] || { echo "::error::${VALUES_FILE} not found"; exit 1; }
           command -v yq >/dev/null || { echo "::error::yq not on the runner — cannot read ${VALUES_FILE} safely"; exit 1; }
 
+          # Pin by digest so re-pushing the :<sha> tag cannot change what runs.
+          case "$DIGEST" in
+            sha256:*[!0-9a-f]*|'') echo "::error::not an image digest: '${DIGEST}'"; exit 1 ;;
+            sha256:*) ;;
+            *) echo "::error::not an image digest: '${DIGEST}'"; exit 1 ;;
+          esac
+          PIN="${GIT_SHA}@${DIGEST}"
           PREV="$(yq -r '.image.tag' "$VALUES_FILE")"
           # Reject anything that isn't a single-line container tag before it
           # reaches $GITHUB_OUTPUT. A multi-line YAML scalar would otherwise
           # inject extra output lines and could forge the `commit`/`changed`
           # outputs the soak's revert targeting depends on.
           case "$PREV" in
-            ''|*[!A-Za-z0-9._-]*)
+            ''|*[!A-Za-z0-9._:@-]*)
               echo "::error::image.tag in ${VALUES_FILE} is not a plain container tag: '${PREV}'"
               exit 1 ;;
           esac
           echo "previous_tag=${PREV}" >> "$GITHUB_OUTPUT"
-          if [ "$PREV" = "$GIT_SHA" ]; then
+          if [ "$PREV" = "$PIN" ]; then
             # Same commit redeployed. Writing nothing is correct — but say so,
             # because it also means the soak has no commit to revert.
             echo "::warning::${VALUES_FILE} already pins ${GIT_SHA} — no commit made, so a soak rollback will have nothing to revert"
@@ -492,7 +502,7 @@ jobs:
           # each deploy would commit a whole-file rewrite that buries the one
           # line that actually changed and quietly reflows the comments. On prod
           # that would also make the soak's revert diff unreadable.
-          awk -v ln="$LINE" -v sha="$GIT_SHA" 'NR==ln { match($0, /^[[:space:]]*/); printf "%stag: \"%s\"\n", substr($0, 1, RLENGTH), sha; next } {print}' "$VALUES_FILE" > "${VALUES_FILE}.tmp"
+          awk -v ln="$LINE" -v sha="$PIN" 'NR==ln { match($0, /^[[:space:]]*/); printf "%stag: \"%s\"\n", substr($0, 1, RLENGTH), sha; next } {print}' "$VALUES_FILE" > "${VALUES_FILE}.tmp"
           mv "${VALUES_FILE}.tmp" "$VALUES_FILE"
 
           # Two independent confirmations: the document parses back to the sha,
@@ -500,7 +510,7 @@ jobs:
           # over-broad rewrite would otherwise sail through as success — and it
           # would be ArgoCD, not this workflow, that applied the damage.
           NOW="$(yq -r '.image.tag' "$VALUES_FILE")"
-          [ "$NOW" = "$GIT_SHA" ] || { echo "::error::failed to write image.tag into ${VALUES_FILE} (still '${NOW}')"; exit 1; }
+          [ "$NOW" = "$PIN" ] || { echo "::error::failed to write image.tag into ${VALUES_FILE} (still '${NOW}')"; exit 1; }
           STAT="$(git diff --numstat -- "$VALUES_FILE" | awk '{print $1"/"$2}')"
           if [ "$STAT" != "1/1" ]; then
             echo "::error::expected exactly a 1-line change to ${VALUES_FILE}, got ${STAT:-no-change}"
