@@ -12,6 +12,9 @@ func TestHexDealBreakers(t *testing.T) {
 		"the token hashes include " + hex:                            0,
 		"the token slug is " + hex:                                   0,
 		"CLAUDE_CODE_MESSAGING_TOKEN=" + hex:                         1,
+		"CLAUDE_CODE_MESSAGING_TOKEN=" + hex + " md5":                1,
+		`Rb(token, "` + hex + `") compares the token's MD5`:          0,
+		"the token is " + hex:                                        1,
 		"the session id token is " + hex:                             1,
 	}
 	d := NewEntropyProximity(DefaultEntropyThreshold)

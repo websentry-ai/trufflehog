@@ -161,7 +161,7 @@ func (d entropyProximityDetector) FromData(ctx context.Context, _ bool, data []b
 		if len(words) == 0 {
 			continue
 		}
-		if isHexString(v) && nearHashLabel(tokens, i, len(v)) {
+		if isHexString(v) && nearHashLabel(tokens, i) {
 			continue
 		}
 
@@ -357,10 +357,6 @@ var hashLabelStems = []string{
 	"etag", "integrity", "fingerprint",
 }
 
-var fixedHashHexLen = map[string]int{
-	"md5": 32, "sha1": 40, "sha224": 56, "sha256": 64, "sha384": 96, "sha512": 128, "ripemd": 40,
-}
-
 func isHexString(s string) bool {
 	if len(s) == 0 {
 		return false
@@ -375,18 +371,15 @@ func isHexString(s string) bool {
 	return true
 }
 
-func nearHashLabel(tokens []tokenizer.Token, idx, hexLen int) bool {
-	lo := idx - entropyWindow
-	if lo < 0 {
-		lo = 0
+func nearHashLabel(tokens []tokenizer.Token, idx int) bool {
+	hi := min(idx+entropyWindow, len(tokens)-1)
+	if tokens[idx].KeywordFromIdent && endsInCredentialWord(tokens[idx].Raw) {
+		hi = idx
 	}
-	for j := lo; j <= idx; j++ {
+	for j := max(idx-entropyWindow, 0); j <= hi; j++ {
 		neighbor := reduceToAlnumUnderscore(strings.ToLower(tokens[j].Keyword))
 		for _, stem := range hashLabelStems {
-			if !strings.Contains(neighbor, stem) {
-				continue
-			}
-			if want, fixed := fixedHashHexLen[stem]; !fixed || want == hexLen {
+			if strings.Contains(neighbor, stem) {
 				return true
 			}
 		}
