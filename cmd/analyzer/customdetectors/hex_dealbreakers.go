@@ -1,6 +1,7 @@
 package customdetectors
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors/tokenizer"
@@ -8,24 +9,28 @@ import (
 
 const dealBreakerWindow = 2
 
-var dealBreakerRoots = func() map[string]bool {
-	roots := map[string]bool{}
-	for _, w := range strings.Fields(`
+var nonSecretLabelRoots = wordSet("cache primary idempotency public csrf")
+
+var dealBreakerRoots = wordSet(`
 		id identifier uid uuid guid
 		hash digest checksum fingerprint thumbprint etag
 		commit revision trace span correlation
 		name alias label type length size count version format index expiry
 		url uri endpoint path file slug permalink ref
 		public publishable csrf
-		primary foreign bucket schema sequence partition cache idempotency`) {
-		roots[w] = true
-	}
-	return roots
-}()
+		primary foreign bucket schema sequence partition cache idempotency`)
 
-func isDealBreaker(word string) bool {
+func wordSet(words string) map[string]bool {
+	set := map[string]bool{}
+	for _, w := range strings.Fields(words) {
+		set[w] = true
+	}
+	return set
+}
+
+func hasRoot(word string, roots map[string]bool) bool {
 	for _, suffix := range []string{"", "s", "es", "d", "ed", "ing"} {
-		if root, ok := strings.CutSuffix(word, suffix); ok && dealBreakerRoots[root] {
+		if root, ok := strings.CutSuffix(word, suffix); ok && roots[root] {
 			return true
 		}
 	}
@@ -42,7 +47,7 @@ func hasDealBreakerNear(tokens []tokenizer.Token, trigger, value int) bool {
 	}
 	for i, w := range words {
 		sessionID := i > 0 && words[i-1] == "session" && strings.TrimSuffix(w, "s") == "id"
-		if !sessionID && isDealBreaker(w) {
+		if !sessionID && hasRoot(w, dealBreakerRoots) {
 			return true
 		}
 	}
@@ -51,14 +56,23 @@ func hasDealBreakerNear(tokens []tokenizer.Token, trigger, value int) bool {
 
 func isDirectlyAssigned(tokens []tokenizer.Token, idx int) bool {
 	if tokens[idx].KeywordFromIdent {
-		return endsInCredentialWord(tokens[idx].Raw)
+		return endsInCredentialWord(tokens[idx].Raw) && !isNonSecretLabel(splitIdentifier(tokens[idx].Raw))
 	}
 	for j := idx - 1; j >= 0 && j >= idx-2; j-- {
-		if len(splitIdentifier(tokens[j].Raw)) > 0 {
-			return endsInCredentialWord(tokens[j].Raw)
+		label := splitIdentifier(tokens[j].Raw)
+		if len(label) == 0 {
+			continue
 		}
+		if len(label) == 1 && j > 0 {
+			label = append(splitIdentifier(tokens[j-1].Raw), label...)
+		}
+		return endsInCredentialWord(tokens[j].Raw) && !isNonSecretLabel(label)
 	}
 	return false
+}
+
+func isNonSecretLabel(words []string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return hasRoot(w, nonSecretLabelRoots) })
 }
 
 func endsInCredentialWord(label string) bool {

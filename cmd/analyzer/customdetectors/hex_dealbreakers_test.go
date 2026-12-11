@@ -14,6 +14,9 @@ func TestHexDealBreakers(t *testing.T) {
 		"CLAUDE_CODE_MESSAGING_TOKEN=" + hex:                         1,
 		"CLAUDE_CODE_MESSAGING_TOKEN=" + hex + " md5":                1,
 		`Rb(token, "` + hex + `") compares the token's MD5`:          0,
+		"primary_key=" + hex:                                         0,
+		"cache key: " + hex:                                          0,
+		"api_key=" + hex:                                             1,
 		"the token is " + hex:                                        1,
 		"the session id token is " + hex:                             1,
 	}
