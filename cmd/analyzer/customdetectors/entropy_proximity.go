@@ -161,7 +161,7 @@ func (d entropyProximityDetector) FromData(ctx context.Context, _ bool, data []b
 		if len(words) == 0 {
 			continue
 		}
-		if isHexString(v) && nearHashLabel(tokens, i) {
+		if isHexString(v) && !isLabelledCredential(tokens, i) && nearHashLabel(tokens, i) {
 			continue
 		}
 
@@ -372,11 +372,7 @@ func isHexString(s string) bool {
 }
 
 func nearHashLabel(tokens []tokenizer.Token, idx int) bool {
-	hi := min(idx+entropyWindow, len(tokens)-1)
-	if tokens[idx].KeywordFromIdent && endsInCredentialWord(tokens[idx].Raw) {
-		hi = idx
-	}
-	for j := max(idx-entropyWindow, 0); j <= hi; j++ {
+	for j := max(idx-entropyWindow, 0); j <= min(idx+entropyWindow, len(tokens)-1); j++ {
 		neighbor := reduceToAlnumUnderscore(strings.ToLower(tokens[j].Keyword))
 		for _, stem := range hashLabelStems {
 			if strings.Contains(neighbor, stem) {

@@ -17,6 +17,8 @@ func TestHexDealBreakers(t *testing.T) {
 		"primary_key=" + hex:                                         0,
 		"cache key: " + hex:                                          0,
 		"api_key=" + hex:                                             1,
+		"api_key: " + hex + " # sha256":                              1,
+		"client id and secret are " + hex:                            1,
 		"the token is " + hex:                                        1,
 		"the session id token is " + hex:                             1,
 	}

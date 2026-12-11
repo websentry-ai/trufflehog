@@ -38,8 +38,15 @@ func hasRoot(word string, roots map[string]bool) bool {
 }
 
 func hasDealBreakerNear(tokens []tokenizer.Token, trigger, value int) bool {
+	lo, hi := trigger, trigger
+	for lo > max(trigger-dealBreakerWindow, 0) && !isConjunction(tokens[lo-1]) {
+		lo--
+	}
+	for hi < min(trigger+dealBreakerWindow, len(tokens)-1) && !isConjunction(tokens[hi+1]) {
+		hi++
+	}
 	var words []string
-	for j := max(trigger-dealBreakerWindow, 0); j <= min(trigger+dealBreakerWindow, len(tokens)-1); j++ {
+	for j := lo; j <= hi; j++ {
 		if j == value && !tokens[j].KeywordFromIdent {
 			continue
 		}
@@ -52,6 +59,18 @@ func hasDealBreakerNear(tokens []tokenizer.Token, trigger, value int) bool {
 		}
 	}
 	return false
+}
+
+func isConjunction(token tokenizer.Token) bool {
+	return token.Keyword == "and" || token.Keyword == "or"
+}
+
+func isLabelledCredential(tokens []tokenizer.Token, idx int) bool {
+	label := tokens[max(idx-1, 0)]
+	if tokens[idx].KeywordFromIdent {
+		label = tokens[idx]
+	}
+	return !strings.Contains(label.Raw, "(") && isDirectlyAssigned(tokens, idx)
 }
 
 func isDirectlyAssigned(tokens []tokenizer.Token, idx int) bool {
