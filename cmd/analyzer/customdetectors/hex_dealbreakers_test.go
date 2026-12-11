@@ -10,6 +10,7 @@ func TestHexDealBreakers(t *testing.T) {
 	cases := map[string]int{
 		"| localStorage `" + hex + "` equals the encoded token id |": 0,
 		"the token hashes include " + hex:                            0,
+		"the token slug is " + hex:                                   0,
 		"CLAUDE_CODE_MESSAGING_TOKEN=" + hex:                         1,
 		"the session id token is " + hex:                             1,
 	}

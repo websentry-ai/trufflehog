@@ -15,7 +15,7 @@ var dealBreakerRoots = func() map[string]bool {
 		hash digest checksum fingerprint thumbprint etag
 		commit revision trace span correlation
 		name alias label type length size count version format index expiry
-		url uri endpoint path file
+		url uri endpoint path file slug permalink ref
 		public publishable csrf
 		primary foreign bucket schema sequence partition cache idempotency`) {
 		roots[w] = true
