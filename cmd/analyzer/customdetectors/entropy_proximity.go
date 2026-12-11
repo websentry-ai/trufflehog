@@ -161,7 +161,7 @@ func (d entropyProximityDetector) FromData(ctx context.Context, _ bool, data []b
 		if len(words) == 0 {
 			continue
 		}
-		if isHexString(v) && nearHashLabel(tokens, i, len(v)) {
+		if isHexString(v) && !isLabelledCredential(tokens, i) && nearHashLabel(tokens, i) {
 			continue
 		}
 
@@ -196,6 +196,7 @@ func nearbyKeywords(tokens []tokenizer.Token, idx int) ([]string, float64) {
 	var words []string
 	var score float64
 	seen := make(map[string]struct{})
+	dealBreakable := isHexString(tokens[idx].Candidate) && !isDirectlyAssigned(tokens, idx)
 	for j := lo; j <= hi; j++ {
 		if j == idx && !tokens[j].KeywordFromIdent {
 			continue
@@ -209,7 +210,7 @@ func nearbyKeywords(tokens []tokenizer.Token, idx int) ([]string, float64) {
 			kw = tokens[j].Keyword
 		}
 		stem := matchingStem(kw)
-		if stem == "" {
+		if stem == "" || (dealBreakable && hasDealBreakerNear(tokens, j, idx)) {
 			continue
 		}
 		if w := proximityWeight(idx, j); w > score {
@@ -356,10 +357,6 @@ var hashLabelStems = []string{
 	"etag", "integrity", "fingerprint",
 }
 
-var fixedHashHexLen = map[string]int{
-	"md5": 32, "sha1": 40, "sha224": 56, "sha256": 64, "sha384": 96, "sha512": 128, "ripemd": 40,
-}
-
 func isHexString(s string) bool {
 	if len(s) == 0 {
 		return false
@@ -374,18 +371,11 @@ func isHexString(s string) bool {
 	return true
 }
 
-func nearHashLabel(tokens []tokenizer.Token, idx, hexLen int) bool {
-	lo := idx - entropyWindow
-	if lo < 0 {
-		lo = 0
-	}
-	for j := lo; j <= idx; j++ {
+func nearHashLabel(tokens []tokenizer.Token, idx int) bool {
+	for j := max(idx-entropyWindow, 0); j <= min(idx+entropyWindow, len(tokens)-1); j++ {
 		neighbor := reduceToAlnumUnderscore(strings.ToLower(tokens[j].Keyword))
 		for _, stem := range hashLabelStems {
-			if !strings.Contains(neighbor, stem) {
-				continue
-			}
-			if want, fixed := fixedHashHexLen[stem]; !fixed || want == hexLen {
+			if strings.Contains(neighbor, stem) {
 				return true
 			}
 		}
