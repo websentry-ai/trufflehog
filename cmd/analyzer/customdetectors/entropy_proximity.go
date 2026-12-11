@@ -196,6 +196,7 @@ func nearbyKeywords(tokens []tokenizer.Token, idx int) ([]string, float64) {
 	var words []string
 	var score float64
 	seen := make(map[string]struct{})
+	dealBreakable := isHexString(tokens[idx].Candidate) && !isDirectlyAssigned(tokens, idx)
 	for j := lo; j <= hi; j++ {
 		if j == idx && !tokens[j].KeywordFromIdent {
 			continue
@@ -209,7 +210,7 @@ func nearbyKeywords(tokens []tokenizer.Token, idx int) ([]string, float64) {
 			kw = tokens[j].Keyword
 		}
 		stem := matchingStem(kw)
-		if stem == "" {
+		if stem == "" || (dealBreakable && hasDealBreakerNear(tokens, j, idx)) {
 			continue
 		}
 		if w := proximityWeight(idx, j); w > score {
