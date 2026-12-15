@@ -79,6 +79,9 @@ externalSecret:
     kind: ClusterSecretStore
     name: aws-secrets-manager
 
+# ExternalSecret apiVersion; set external-secrets.io/v1 for ESO v0.17.0+ (no v1beta1).
+externalSecretsApiVersion: external-secrets.io/v1beta1
+
 # Extra annotations injected into pod template metadata. Use to drive rotation
 # without changing the image tag — e.g. kubectl.kubernetes.io/restartedAt.
 podAnnotations: {}
