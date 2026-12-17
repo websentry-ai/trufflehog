@@ -74,6 +74,22 @@ func TestAWSURLEncodedSecretFlagged(t *testing.T) {
 	}
 }
 
+func TestAWSSecretBeforeKeyIDFlagged(t *testing.T) {
+	flagged := flaggedValues("secret " + fakeAWSSecretKey + "\nkey " + fakeAWSKeyID)
+	if flagged[fakeAWSKeyID] != "AWS" || flagged[fakeAWSSecretKey] != "AWS" {
+		t.Errorf("secret before key id not fully flagged: %v", flagged)
+	}
+}
+
+func TestAWSSessionCredentialsBeforeKeyIDFlagged(t *testing.T) {
+	flagged := flaggedValues(fakeSessionToken + "\n" + fakeAWSSecretKey + "\n" + fakeSessionKeyID)
+	for _, value := range []string{fakeSessionKeyID, fakeAWSSecretKey, fakeSessionToken} {
+		if flagged[value] != "AWSSessionKey" {
+			t.Errorf("%d-char value before key id not flagged: %v", len(value), flagged)
+		}
+	}
+}
+
 func TestAWSSecretSpanUsesRuneOffsets(t *testing.T) {
 	flagged := flaggedValues("ключ доступа " + fakeAWSKeyID + " секрет " + fakeAWSSecretKey)
 	if flagged[fakeAWSSecretKey] != "AWS" {
