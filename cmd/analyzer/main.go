@@ -653,6 +653,7 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 				Metadata:   exposedMetadata(res.ExtraData),
 				raw:        string(res.Raw),
 			})
+			out = append(out, secretPartResults(runes, entity, res, score, runeBase)...)
 		}
 	}
 	return out
