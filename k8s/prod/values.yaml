@@ -75,7 +75,7 @@ env:
   - name: ENABLE_PRIVATE_KEY
     value: "true"
   - name: ENABLE_ENTROPY_PROXIMITY
-    value: "true"
+    value: "false"
   - name: FP_SUPPRESSION_MODE
     value: "enforce"
   - name: VENDOR_STRUCTURAL_SUPPRESSION
