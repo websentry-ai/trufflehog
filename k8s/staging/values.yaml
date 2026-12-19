@@ -2,7 +2,7 @@
 
 image:
   repository: 228304386839.dkr.ecr.us-west-2.amazonaws.com/k8s/trufflehog
-  tag: "531ff084790c84351ab3b22e5e3e4d18c2e48c4b@sha256:3f5c9f92c837e183ac686fc4fb0b6b263304fd70a7ee9274d6e70405cfb3437b"
+  tag: "7dfc52903e3ec1b66514d9782a5b65e6bfe15993@sha256:e7764908d76aec6fa0baf37f0dc3e0617589586536a672057b005866566e1f79"
 
 externalSecret:
   remoteKey: staging/trufflehog
