@@ -48,11 +48,11 @@ func TestDedupeOverlappingMatchesQuadraticDefinition(t *testing.T) {
 		n := 1 + rng.Intn(60)
 		in := make([]analyzeResult, n)
 		for i := range in {
-			start := rng.Intn(200)
+			start := rng.Intn(120)
 			in[i] = analyzeResult{
 				EntityType: entities[rng.Intn(len(entities))],
 				Start:      start,
-				End:        start + 1 + rng.Intn(30),
+				End:        start + rng.Intn(30), // includes empty spans; starts repeat so spans abut
 				Score:      float64(rng.Intn(3)),
 			}
 		}
@@ -61,7 +61,7 @@ func TestDedupeOverlappingMatchesQuadraticDefinition(t *testing.T) {
 			t.Fatalf("round %d: kept %d, want %d", round, len(got), len(want))
 		}
 		for i := range got {
-			if got[i].Start != want[i].Start || got[i].End != want[i].End || got[i].EntityType != want[i].EntityType {
+			if got[i].Start != want[i].Start || got[i].End != want[i].End || got[i].EntityType != want[i].EntityType || got[i].Score != want[i].Score {
 				t.Fatalf("round %d: kept[%d] = %+v, want %+v", round, i, got[i], want[i])
 			}
 		}
