@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log"
 	"strings"
 
 	regexp "github.com/wasilibs/go-re2"
@@ -72,6 +73,16 @@ func secretPattern(secret string) *regexp.Regexp {
 func repeatedSecretParts(data []byte, found []analyzeResult) []analyzeResult {
 	var out []analyzeResult
 	seen := map[string]bool{}
+	type span struct {
+		entity     string
+		start, end int
+	}
+	reported := map[span]bool{} // already reported by a window; a second finding adds nothing
+	for _, f := range found {
+		if f.partSecret != "" {
+			reported[span{f.EntityType, f.Start, f.End}] = true
+		}
+	}
 	for _, f := range found {
 		if f.partSecret == "" || seen[f.EntityType+"\x00"+f.partSecret] {
 			continue
@@ -79,13 +90,14 @@ func repeatedSecretParts(data []byte, found []analyzeResult) []analyzeResult {
 		seen[f.EntityType+"\x00"+f.partSecret] = true
 		pattern := secretPattern(f.partSecret)
 		if pattern == nil {
+			log.Printf("scan secret_part_uncompilable entity=%s secret_len=%d", f.EntityType, len(f.partSecret))
 			continue
 		}
 		runes := &runeIndex{data: data}
 		for _, loc := range pattern.FindAllIndex(data, -1) {
 			match := data[loc[0]:loc[1]]
 			start, end, ok := runes.offsets(match, loc[0])
-			if !ok {
+			if !ok || reported[span{f.EntityType, start, end}] {
 				continue
 			}
 			out = append(out, analyzeResult{EntityType: f.EntityType, Start: start, End: end, Score: f.Score, Source: f.Source, raw: string(match), partSecret: f.partSecret})
