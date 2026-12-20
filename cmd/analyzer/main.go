@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -659,6 +660,43 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 	return out
 }
 
+// takenSpans answers "does [start, end) overlap a span already taken" in
+// O(log n). A taken span overlaps when its start is before end and its end is
+// after start, so it keeps the furthest end among taken starts in a Fenwick
+// tree (prefix maximum) indexed by the sorted distinct starts of every candidate.
+type takenSpans struct {
+	starts []int
+	reach  []int
+}
+
+func newTakenSpans(in []analyzeResult) *takenSpans {
+	starts := make([]int, 0, len(in))
+	for _, r := range in {
+		starts = append(starts, r.Start)
+	}
+	sort.Ints(starts)
+	starts = slices.Compact(starts)
+	reach := make([]int, len(starts)+1)
+	for i := range reach {
+		reach[i] = math.MinInt
+	}
+	return &takenSpans{starts: starts, reach: reach}
+}
+
+func (t *takenSpans) add(start, end int) {
+	for i := sort.SearchInts(t.starts, start) + 1; i < len(t.reach); i += i & -i {
+		t.reach[i] = max(t.reach[i], end)
+	}
+}
+
+func (t *takenSpans) overlaps(start, end int) bool {
+	furthest := math.MinInt
+	for i := sort.SearchInts(t.starts, end); i > 0; i -= i & -i {
+		furthest = max(furthest, t.reach[i])
+	}
+	return furthest > start
+}
+
 func dedupeOverlapping(in []analyzeResult) []analyzeResult {
 	if len(in) <= 1 {
 		return in
@@ -679,16 +717,11 @@ func dedupeOverlapping(in []analyzeResult) []analyzeResult {
 		return a.Start < b.Start
 	})
 
+	taken := newTakenSpans(ranked)
 	kept := make([]analyzeResult, 0, len(ranked))
 	for _, f := range ranked {
-		overlaps := false
-		for _, k := range kept {
-			if f.Start < k.End && k.Start < f.End {
-				overlaps = true
-				break
-			}
-		}
-		if !overlaps {
+		if !taken.overlaps(f.Start, f.End) {
+			taken.add(f.Start, f.End)
 			kept = append(kept, f)
 		}
 	}
