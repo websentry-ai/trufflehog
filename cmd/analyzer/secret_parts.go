@@ -43,6 +43,7 @@ func secretPartResults(runes *runeIndex, entity string, res detectors.Result, sc
 				Score:      score,
 				Source:     "trufflehog",
 				raw:        string(found),
+				secretPart: true,
 			})
 		}
 	}
@@ -63,4 +64,32 @@ func secretPattern(secret string) *regexp.Regexp {
 		return nil
 	}
 	return compiled
+}
+
+// repeatedSecretParts finds, across the whole request, every further copy of the
+// secret parts found inside a window; a copy outside that window has no key ID
+// near it for the detector to pair it with.
+func repeatedSecretParts(data []byte, found []analyzeResult) []analyzeResult {
+	var out []analyzeResult
+	seen := map[string]bool{}
+	for _, f := range found {
+		if !f.secretPart || seen[f.EntityType+"\x00"+f.raw] {
+			continue
+		}
+		seen[f.EntityType+"\x00"+f.raw] = true
+		pattern := secretPattern(f.raw)
+		if pattern == nil {
+			continue
+		}
+		runes := &runeIndex{data: data}
+		for _, loc := range pattern.FindAllIndex(data, -1) {
+			match := data[loc[0]:loc[1]]
+			start, end, ok := runes.offsets(match, loc[0])
+			if !ok {
+				continue
+			}
+			out = append(out, analyzeResult{EntityType: f.EntityType, Start: start, End: end, Score: f.Score, Source: f.Source, raw: string(match), secretPart: true})
+		}
+	}
+	return out
 }

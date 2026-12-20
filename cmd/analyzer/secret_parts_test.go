@@ -124,3 +124,18 @@ func TestAWSSecretMaskedAtEveryOccurrence(t *testing.T) {
 		t.Errorf("secret key flagged %d times, want 3", spans)
 	}
 }
+
+func TestAWSSecretRepeatedBeyondTheScanWindowIsFlagged(t *testing.T) {
+	filler := strings.Repeat("x ", scanWindowSize+scanWindowPeek)
+	text := "id " + fakeAWSKeyID + " secret " + fakeAWSSecretKey + "\n" + filler + "\nlater " + fakeAWSSecretKey
+	runes := []rune(text)
+	var spans int
+	for _, r := range newScanner().scan(context.Background(), []byte(text), 0.75) {
+		if string(runes[r.Start:r.End]) == fakeAWSSecretKey {
+			spans++
+		}
+	}
+	if spans != 2 {
+		t.Errorf("secret key flagged %d times across windows, want 2", spans)
+	}
+}

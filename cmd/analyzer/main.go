@@ -73,6 +73,7 @@ type analyzeResult struct {
 	Source     string            `json:"source"`
 	Metadata   map[string]string `json:"metadata,omitempty"`
 	raw        string
+	secretPart bool // a credential part found next to its key ID, not the detector's own match
 }
 
 type scanner struct {
@@ -278,6 +279,7 @@ func (s *scanner) scanText(ctx context.Context, data []byte, threshold float64) 
 		if s.longFormCore != nil {
 			all = append(all, s.detect(ctx, s.longFormCore, data, threshold, 0)...)
 		}
+		all = append(all, repeatedSecretParts(data, all)...)
 	}
 
 	// Overlap resolution and suppression both reason about the request as a
