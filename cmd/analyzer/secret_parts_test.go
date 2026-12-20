@@ -97,6 +97,20 @@ func TestAWSSecretSpanUsesRuneOffsets(t *testing.T) {
 	}
 }
 
+func TestAWSSecretRepeatedAfterMultibyteTextKeepsRuneSpans(t *testing.T) {
+	text := "ключ " + fakeAWSKeyID + " секрет " + fakeAWSSecretKey + " снова " + fakeAWSSecretKey
+	runes := []rune(text)
+	var spans int
+	for _, r := range newScanner().scan(context.Background(), []byte(text), 0.75) {
+		if string(runes[r.Start:r.End]) == fakeAWSSecretKey {
+			spans++
+		}
+	}
+	if spans != 2 {
+		t.Errorf("secret key flagged %d times after multibyte text, want 2", spans)
+	}
+}
+
 func TestAWSSecretMaskedAtEveryOccurrence(t *testing.T) {
 	text := "id " + fakeAWSKeyID + " secret " + fakeAWSSecretKey + "\nagain " + fakeAWSSecretKey + " and " + fakeAWSSecretKey
 	runes := []rune(text)
