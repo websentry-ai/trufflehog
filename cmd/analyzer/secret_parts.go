@@ -26,7 +26,11 @@ func secretPartResults(runes *runeIndex, entity string, res detectors.Result, sc
 		if secret == "" || secret == string(res.Raw) || isObviousPlaceholder(secret) {
 			continue
 		}
-		for _, loc := range secretPattern(secret).FindAllIndex(runes.data, -1) {
+		pattern := secretPattern(secret)
+		if pattern == nil {
+			continue
+		}
+		for _, loc := range pattern.FindAllIndex(runes.data, -1) {
 			found := runes.data[loc[0]:loc[1]]
 			start, end, ok := runes.offsets(found, loc[0])
 			if !ok {
@@ -54,5 +58,9 @@ func secretPattern(secret string) *regexp.Regexp {
 		}
 		pattern.WriteString(regexp.QuoteMeta(string(r)))
 	}
-	return regexp.MustCompile(pattern.String())
+	compiled, err := regexp.Compile(pattern.String())
+	if err != nil { // an oversized secret must not take the analyzer down
+		return nil
+	}
+	return compiled
 }
