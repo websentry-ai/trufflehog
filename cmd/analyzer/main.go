@@ -73,7 +73,7 @@ type analyzeResult struct {
 	Source     string            `json:"source"`
 	Metadata   map[string]string `json:"metadata,omitempty"`
 	raw        string
-	secretPart bool // a credential part found next to its key ID, not the detector's own match
+	partSecret string // the credential part as the detector reported it; empty for a detector's own match
 }
 
 type scanner struct {

@@ -43,7 +43,7 @@ func secretPartResults(runes *runeIndex, entity string, res detectors.Result, sc
 				Score:      score,
 				Source:     "trufflehog",
 				raw:        string(found),
-				secretPart: true,
+				partSecret: secret,
 			})
 		}
 	}
@@ -73,11 +73,11 @@ func repeatedSecretParts(data []byte, found []analyzeResult) []analyzeResult {
 	var out []analyzeResult
 	seen := map[string]bool{}
 	for _, f := range found {
-		if !f.secretPart || seen[f.EntityType+"\x00"+f.raw] {
+		if f.partSecret == "" || seen[f.EntityType+"\x00"+f.partSecret] {
 			continue
 		}
-		seen[f.EntityType+"\x00"+f.raw] = true
-		pattern := secretPattern(f.raw)
+		seen[f.EntityType+"\x00"+f.partSecret] = true
+		pattern := secretPattern(f.partSecret)
 		if pattern == nil {
 			continue
 		}
@@ -88,7 +88,7 @@ func repeatedSecretParts(data []byte, found []analyzeResult) []analyzeResult {
 			if !ok {
 				continue
 			}
-			out = append(out, analyzeResult{EntityType: f.EntityType, Start: start, End: end, Score: f.Score, Source: f.Source, raw: string(match), secretPart: true})
+			out = append(out, analyzeResult{EntityType: f.EntityType, Start: start, End: end, Score: f.Score, Source: f.Source, raw: string(match), partSecret: f.partSecret})
 		}
 	}
 	return out

@@ -139,3 +139,22 @@ func TestAWSSecretRepeatedBeyondTheScanWindowIsFlagged(t *testing.T) {
 		t.Errorf("secret key flagged %d times across windows, want 2", spans)
 	}
 }
+
+func TestAWSSecretRepeatedBeyondTheScanWindowInOtherEncoding(t *testing.T) {
+	encoded := strings.NewReplacer("/", "%2F", "+", "%2B", "=", "%3D").Replace(fakeAWSSecretKey)
+	if encoded == fakeAWSSecretKey {
+		t.Skip("fixture secret has no URL-encodable character")
+	}
+	filler := strings.Repeat("x ", scanWindowSize+scanWindowPeek)
+	text := "id " + fakeAWSKeyID + " secret " + encoded + "\n" + filler + "\nlater " + fakeAWSSecretKey
+	runes := []rune(text)
+	var found bool
+	for _, r := range newScanner().scan(context.Background(), []byte(text), 0.75) {
+		if string(runes[r.Start:r.End]) == fakeAWSSecretKey {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("plain copy beyond the first window was not flagged after an encoded first copy")
+	}
+}
