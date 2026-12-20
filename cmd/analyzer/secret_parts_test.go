@@ -96,3 +96,17 @@ func TestAWSSecretSpanUsesRuneOffsets(t *testing.T) {
 		t.Errorf("secret span wrong after multibyte text: %v", flagged)
 	}
 }
+
+func TestAWSSecretMaskedAtEveryOccurrence(t *testing.T) {
+	text := "id " + fakeAWSKeyID + " secret " + fakeAWSSecretKey + "\nagain " + fakeAWSSecretKey + " and " + fakeAWSSecretKey
+	runes := []rune(text)
+	var spans int
+	for _, r := range newScanner().scan(context.Background(), []byte(text), 0.75) {
+		if string(runes[r.Start:r.End]) == fakeAWSSecretKey {
+			spans++
+		}
+	}
+	if spans != 3 {
+		t.Errorf("secret key flagged %d times, want 3", spans)
+	}
+}

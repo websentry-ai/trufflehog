@@ -26,22 +26,21 @@ func secretPartResults(runes *runeIndex, entity string, res detectors.Result, sc
 		if secret == "" || secret == string(res.Raw) || isObviousPlaceholder(secret) {
 			continue
 		}
-		found := secretPattern(secret).Find(runes.data)
-		if found == nil {
-			continue
+		for _, loc := range secretPattern(secret).FindAllIndex(runes.data, -1) {
+			found := runes.data[loc[0]:loc[1]]
+			start, end, ok := runes.offsets(found, loc[0])
+			if !ok {
+				continue
+			}
+			out = append(out, analyzeResult{
+				EntityType: entity,
+				Start:      runeBase + start,
+				End:        runeBase + end,
+				Score:      score,
+				Source:     "trufflehog",
+				raw:        string(found),
+			})
 		}
-		start, end, ok := runes.offsets(found, -1)
-		if !ok {
-			continue
-		}
-		out = append(out, analyzeResult{
-			EntityType: entity,
-			Start:      runeBase + start,
-			End:        runeBase + end,
-			Score:      score,
-			Source:     "trufflehog",
-			raw:        string(found),
-		})
 	}
 	return out
 }
