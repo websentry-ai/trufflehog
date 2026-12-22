@@ -2,11 +2,11 @@ package main
 
 import (
 	"bytes"
-	"regexp"
 	"strings"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
+	regexp "github.com/wasilibs/go-re2"
 )
 
 const (

@@ -1,9 +1,10 @@
 package classify
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
+
+	regexp "github.com/wasilibs/go-re2"
 )
 
 var (
