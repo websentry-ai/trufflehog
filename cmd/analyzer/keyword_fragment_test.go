@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -33,6 +34,7 @@ func TestVendorKeyword_AsAWordOrWithACredentialLabelIsReported(t *testing.T) {
 		"sandbox_token = " + token,
 		"dropbox secret: " + token,
 		"sandbox/traces/" + token + ".json\nlater on: box token " + token,
+		"We use Box for files.\n" + strings.Repeat("padding line\n", 40) + "sandbox/traces/" + token + ".json",
 	} {
 		require.NotEmpty(t, entitiesOver(t, s, text, token), text)
 	}
@@ -63,4 +65,29 @@ func TestKeywordUses(t *testing.T) {
 	}
 	fragments, whole := keywordUses([]byte("client = algoliasearch("), []string{"algolia"})
 	require.Equal(t, [2]int{0, 1}, [2]int{fragments, whole})
+}
+
+func TestVendorKeyword_EndingTheOwningKeyIsNotAFragment(t *testing.T) {
+	sid := "AC" + strings.Repeat("0a1b", 8)
+	for _, doc := range []string{
+		"ACCOUNTSID=" + sid + "\nAUTHTOKEN=" + strings.Repeat("9f8e", 8),
+		"accountsid: \"" + sid + "\"",
+		"accountsid => '" + sid + "'",
+	} {
+		require.False(t, keywordOnlyInsideWords([]byte(doc), sid, []string{"sid", "twilio"}), doc)
+	}
+	require.True(t, keywordOnlyInsideWords([]byte("considering "+sid), sid, []string{"sid", "twilio"}))
+}
+
+func TestDocumentFacts_HasWholeKeyword(t *testing.T) {
+	facts := &documentFacts{data: []byte("the inbox and sandbox are empty, Twilio is not")}
+	require.False(t, facts.hasWholeKeyword([]string{"box"}))
+	require.True(t, facts.hasWholeKeyword([]string{"box", "twilio"}))
+	require.False(t, facts.hasWholeKeyword(nil))
+}
+
+func TestVendorKeyword_WholeUseBeyondTheLookbehindIsReported(t *testing.T) {
+	s := prodScanner(t)
+	text := "Box 連携に使う開発環境の認証情報は次の通りです sandbox " + fakePassword(32, 11)
+	require.NotEmpty(t, s.scan(context.Background(), []byte(text), 0.75))
 }

@@ -121,10 +121,10 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 }
 
 func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
-	return decideVendorSuppressionWith(f, data, &localLogins{data: data})
+	return decideVendorSuppressionWith(f, data, &documentFacts{data: data})
 }
 
-func decideVendorSuppressionWith(f analyzeResult, data []byte, logins *localLogins) (bool, string) {
+func decideVendorSuppressionWith(f analyzeResult, data []byte, logins *documentFacts) (bool, string) {
 	// A login's password is a credential by its position, so the context rules
 	// below, written for tokens in free text, don't apply; only its own rule does.
 	if f.EntityType == customdetectors.URLLoginCredentialName {
@@ -142,7 +142,7 @@ func decideVendorSuppressionWith(f analyzeResult, data []byte, logins *localLogi
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
 		return true, reasonVendorStructuralDigest
 	}
-	if keywordOnlyInsideWords(data, f.raw, f.keywords) {
+	if keywordOnlyInsideWords(data, f.raw, f.keywords) && !logins.hasWholeKeyword(f.keywords) {
 		return true, reasonVendorKeywordFragment
 	}
 	if suppress, reason := decideURLAndUUID(f, data); suppress {

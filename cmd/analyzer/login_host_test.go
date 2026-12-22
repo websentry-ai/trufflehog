@@ -93,3 +93,40 @@ func TestURLLogin_ManyLocalLoginsAreDecidedOnce(t *testing.T) {
 	require.Empty(t, kept)
 	require.Less(t, time.Since(started), 2*time.Second)
 }
+
+func TestURLLogin_SeedListWithARoutableMemberIsReported(t *testing.T) {
+	s := prodScanner(t)
+	text := "mongodb://app:sunshine@localhost:27017,db.acme-corp.io:27017/app"
+	require.NotEmpty(t, passwordEntities(t, s, text, "sunshine"))
+	local := "mongodb://admin:sunshine@localhost:27017,127.0.0.1:27018/app"
+	require.Empty(t, passwordEntities(t, s, local, "sunshine"))
+}
+
+func TestLocalPlaceholderLoginURL(t *testing.T) {
+	token := "ghp_" + fakePassword(36, 5)
+	for raw, want := range map[string]bool{
+		"https://bot:unused@localhost/hook":                            true,
+		"https://admin,bot:unused@localhost/hook":                      true,
+		"redis://:unused@localhost":                                    true,
+		"mongodb://admin:sunshine@localhost:27017,127.0.0.1:27018/app": true,
+		"https://" + token + ":unused@localhost/hook":                  false,
+		"mongodb://admin:sunshine@localhost:27017,db.acme.io/app":      false,
+		"https://bot:unused@hooks.acme-corp.io/hook":                   false,
+		"https://bot:" + fakePassword(14, 7) + "@localhost/hook":       false,
+		"https://localhost/hook":                                       false,
+	} {
+		require.Equal(t, want, isLocalPlaceholderLoginURL(raw), raw)
+	}
+}
+
+func TestDBConnectionURI_LocalPlaceholderIsSuppressed(t *testing.T) {
+	s := &scanner{vendorMode: suppressionEnforce}
+	for raw, want := range map[string]bool{
+		"redis://:unused@localhost":          true,
+		"redis://:unused@cache.acme-corp.io": false,
+	} {
+		f := analyzeResult{EntityType: customdetectors.DBConnectionURIName, raw: raw}
+		suppress, _, _ := s.decideAny(f, nil, []byte(raw), &documentFacts{data: []byte(raw)})
+		require.Equal(t, want, suppress, raw)
+	}
+}

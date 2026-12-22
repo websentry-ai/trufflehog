@@ -31,12 +31,59 @@ func keywordOnlyInsideWords(data []byte, raw string, keywords []string) bool {
 			return false
 		}
 		fragments, whole := keywordUses(before, keywords)
-		if whole > 0 {
+		if whole > 0 || keywordEndsOwningKey(before, keywords) {
 			return false
 		}
 		fragmentOnly = fragmentOnly || fragments > 0
 	}
 	return fragmentOnly
+}
+
+func keywordEndsOwningKey(before []byte, keywords []string) bool {
+	key := bytes.TrimRight(before, " \t\"'`")
+	assigned := bytes.TrimRight(key, ":=>")
+	if len(assigned) == len(key) {
+		return false
+	}
+	name := asciiLower(bytes.TrimRight(assigned, " \t\"'`"))
+	for _, kw := range keywords {
+		if kw != "" && bytes.HasSuffix(name, asciiLower([]byte(kw))) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *documentFacts) hasWholeKeyword(keywords []string) bool {
+	if d.lower == nil {
+		d.lower = asciiLower(d.data)
+		d.wholeKeyword = map[string]bool{}
+	}
+	for _, kw := range keywords {
+		whole, seen := d.wholeKeyword[kw]
+		if !seen {
+			whole = hasWholeUse(d.data, d.lower, asciiLower([]byte(kw)))
+			d.wholeKeyword[kw] = whole
+		}
+		if whole {
+			return true
+		}
+	}
+	return false
+}
+
+func hasWholeUse(text, lower, keyword []byte) bool {
+	for off := 0; len(keyword) > 0; {
+		i := bytes.Index(lower[off:], keyword)
+		if i < 0 {
+			return false
+		}
+		if startsWord(text, off+i) {
+			return true
+		}
+		off += i + 1
+	}
+	return false
 }
 
 func containsKeyword(raw string, keywords []string) bool {

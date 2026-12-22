@@ -9,16 +9,18 @@ import (
 
 const reasonVendorStructuralLocalLogin = "vendor_structural_local_login"
 
-type localLogins struct {
-	data       []byte
-	byPassword map[string]bool
+type documentFacts struct {
+	data         []byte
+	byPassword   map[string]bool
+	lower        []byte
+	wholeKeyword map[string]bool
 }
 
-func (l *localLogins) allLocalPlaceholders(password string) bool {
-	if l.byPassword == nil {
-		l.byPassword = localPlaceholderPasswords(customdetectors.FindURLLogins(l.data))
+func (d *documentFacts) allLocalPlaceholders(password string) bool {
+	if d.byPassword == nil {
+		d.byPassword = localPlaceholderPasswords(customdetectors.FindURLLogins(d.data))
 	}
-	return l.byPassword[password]
+	return d.byPassword[password]
 }
 
 func localPlaceholderPasswords(logins []customdetectors.URLLogin) map[string]bool {
@@ -34,21 +36,37 @@ func localPlaceholderPasswords(logins []customdetectors.URLLogin) map[string]boo
 }
 
 func isLocalPlaceholderLogin(login customdetectors.URLLogin) bool {
-	return classify.IsNonRoutableHost(login.Host) &&
+	return allNonRoutable(login.Hosts) &&
 		classify.IsNaturalWordsOr(login.Password, loginUserWords(login.User))
 }
 
-func isLocalPlaceholderLoginURL(raw string) bool {
-	logins := customdetectors.FindURLLogins([]byte(raw))
-	if len(logins) == 0 {
-		return false
-	}
-	for _, login := range logins {
-		if !isLocalPlaceholderLogin(login) {
+func allNonRoutable(hosts []string) bool {
+	for _, host := range hosts {
+		if !classify.IsNonRoutableHost(host) {
 			return false
 		}
 	}
-	return true
+	return len(hosts) > 0
+}
+
+func isLocalPlaceholderLoginURL(raw string) bool {
+	_, rest, found := strings.Cut(strings.TrimSpace(raw), "://")
+	if !found {
+		return false
+	}
+	authority, _, _ := strings.Cut(rest, "/")
+	at := strings.LastIndex(authority, "@")
+	if at < 0 {
+		return false
+	}
+	user, password, _ := strings.Cut(authority[:at], ":")
+	hosts, _, _ := strings.Cut(authority[at+1:], "?")
+	return (user == "" || classify.IsWordSegments(user)) &&
+		isLocalPlaceholderLogin(customdetectors.URLLogin{
+			User:     user,
+			Password: password,
+			Hosts:    customdetectors.SplitHosts(hosts),
+		})
 }
 
 func loginUserWords(user string) map[string]bool {

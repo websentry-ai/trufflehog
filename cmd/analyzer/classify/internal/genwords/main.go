@@ -3,7 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"log"
+	"log/slog"
 	"os"
 	"sort"
 	"strings"
@@ -13,14 +13,17 @@ import (
 
 func main() {
 	if len(os.Args) != 3 {
-		log.Fatal("usage: genwords <wordlist> <out.fst>")
+		slog.Error("usage: genwords <wordlist> <out.fst>")
+		os.Exit(2)
 	}
 	words, err := readWords(os.Args[1])
 	if err != nil {
-		log.Fatalf("genwords read wordlist path=%s err=%v", os.Args[1], err)
+		slog.Error("read wordlist", "path", os.Args[1], "err", err)
+		os.Exit(1)
 	}
 	if err := writeFST(words, os.Args[2]); err != nil {
-		log.Fatalf("genwords write fst path=%s err=%v", os.Args[2], err)
+		slog.Error("write fst", "path", os.Args[2], "err", err)
+		os.Exit(1)
 	}
 }
 
