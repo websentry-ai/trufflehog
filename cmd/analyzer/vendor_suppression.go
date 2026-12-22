@@ -121,16 +121,23 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 }
 
 func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
+	return decideVendorSuppressionWith(f, data, &localLogins{data: data})
+}
+
+func decideVendorSuppressionWith(f analyzeResult, data []byte, logins *localLogins) (bool, string) {
 	// A login's password is a credential by its position, so the context rules
 	// below, written for tokens in free text, don't apply; only its own rule does.
 	if f.EntityType == customdetectors.URLLoginCredentialName {
 		if rule := vendorStructuralRules[f.EntityType]; rule.match(f.raw) {
 			return true, rule.reason
 		}
-		if isWordPasswordOnLocalHost(data, f.raw) {
+		if logins.allLocalPlaceholders(f.raw) {
 			return true, reasonVendorStructuralLocalLogin
 		}
 		return false, ""
+	}
+	if isLocalPlaceholderLoginURL(f.raw) {
+		return true, reasonVendorStructuralLocalLogin
 	}
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
 		return true, reasonVendorStructuralDigest

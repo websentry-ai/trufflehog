@@ -11,7 +11,7 @@ var reservedHostSuffixes = []string{
 }
 
 func IsNonRoutableHost(host string) bool {
-	host = strings.ToLower(strings.Trim(host, "[]"))
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
 	if addr, err := netip.ParseAddr(host); err == nil {
 		return addr.IsLoopback() || addr.IsUnspecified()
 	}

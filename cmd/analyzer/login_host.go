@@ -1,44 +1,54 @@
 package main
 
 import (
-	"bytes"
-	"regexp"
 	"strings"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
+	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
 )
 
 const reasonVendorStructuralLocalLogin = "vendor_structural_local_login"
 
-var (
-	loginHostAfterPassword  = regexp.MustCompile(`^@(\[[^\]\s]*\]|[A-Za-z0-9.-]+)`)
-	loginUserBeforePassword = regexp.MustCompile(`://([A-Za-z0-9\-._~%]*):$`)
-)
+type localLogins struct {
+	data       []byte
+	byPassword map[string]bool
+}
 
-const loginUserLookbehind = 80
+func (l *localLogins) allLocalPlaceholders(password string) bool {
+	if l.byPassword == nil {
+		l.byPassword = localPlaceholderPasswords(customdetectors.FindURLLogins(l.data))
+	}
+	return l.byPassword[password]
+}
 
-func isWordPasswordOnLocalHost(data []byte, raw string) bool {
-	rb := []byte(raw)
-	logins := 0
-	for off := 0; off+len(rb) <= len(data); {
-		i := bytes.Index(data[off:], rb)
-		if i < 0 {
-			break
+func localPlaceholderPasswords(logins []customdetectors.URLLogin) map[string]bool {
+	byPassword := map[string]bool{}
+	for _, login := range logins {
+		placeholder := isLocalPlaceholderLogin(login)
+		if seen, ok := byPassword[login.Password]; ok {
+			placeholder = placeholder && seen
 		}
-		pos := off + i
-		off = pos + 1
-		user := loginUserBeforePassword.FindSubmatch(data[max(0, pos-loginUserLookbehind):pos])
-		host := loginHostAfterPassword.FindSubmatch(data[pos+len(rb):])
-		if user == nil || host == nil {
-			continue
-		}
-		if !classify.IsNonRoutableHost(string(host[1])) ||
-			!classify.IsNaturalWordsOr(raw, loginUserWords(string(user[1]))) {
+		byPassword[login.Password] = placeholder
+	}
+	return byPassword
+}
+
+func isLocalPlaceholderLogin(login customdetectors.URLLogin) bool {
+	return classify.IsNonRoutableHost(login.Host) &&
+		classify.IsNaturalWordsOr(login.Password, loginUserWords(login.User))
+}
+
+func isLocalPlaceholderLoginURL(raw string) bool {
+	logins := customdetectors.FindURLLogins([]byte(raw))
+	if len(logins) == 0 {
+		return false
+	}
+	for _, login := range logins {
+		if !isLocalPlaceholderLogin(login) {
 			return false
 		}
-		logins++
 	}
-	return logins > 0
+	return true
 }
 
 func loginUserWords(user string) map[string]bool {

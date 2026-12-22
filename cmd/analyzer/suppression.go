@@ -519,8 +519,9 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
+	logins := &localLogins{data: data}
 	for _, f := range in {
-		suppress, reason, mode := s.decideAny(f, shapes, data)
+		suppress, reason, mode := s.decideAny(f, shapes, data, logins)
 		if !suppress {
 			kept = append(kept, f)
 			continue
@@ -538,7 +539,7 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	return kept
 }
 
-func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte) (bool, string, suppressionMode) {
+func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, logins *localLogins) (bool, string, suppressionMode) {
 	if s.mode != suppressionOff {
 		if suppress, reason := decideSuppression(f, shapes, data); suppress {
 			return true, reason, s.mode
@@ -553,7 +554,7 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte)
 		if isCuratedVendor(f.EntityType) {
 			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
 		}
-		if suppress, reason := decideVendorSuppression(f, data); suppress {
+		if suppress, reason := decideVendorSuppressionWith(f, data, logins); suppress {
 			return true, reason, s.vendorMode
 		}
 	}

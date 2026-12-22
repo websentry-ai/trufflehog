@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"log"
 	"os"
 	"sort"
@@ -16,21 +17,20 @@ func main() {
 	}
 	words, err := readWords(os.Args[1])
 	if err != nil {
-		log.Fatal(err)
+		log.Fatalf("genwords read wordlist path=%s err=%v", os.Args[1], err)
 	}
 	if err := writeFST(words, os.Args[2]); err != nil {
-		log.Fatal(err)
+		log.Fatalf("genwords write fst path=%s err=%v", os.Args[2], err)
 	}
 }
 
 func readWords(path string) ([]string, error) {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
 	seen := map[string]bool{}
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
 		if w := strings.ToLower(strings.TrimSpace(scanner.Text())); isLowerLetters(w) {
 			seen[w] = true
@@ -57,12 +57,8 @@ func isLowerLetters(w string) bool {
 }
 
 func writeFST(words []string, path string) error {
-	out, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	builder, err := vellum.New(out, nil)
+	var out bytes.Buffer
+	builder, err := vellum.New(&out, nil)
 	if err != nil {
 		return err
 	}
@@ -71,5 +67,8 @@ func writeFST(words []string, path string) error {
 			return err
 		}
 	}
-	return builder.Close()
+	if err := builder.Close(); err != nil {
+		return err
+	}
+	return os.WriteFile(path, out.Bytes(), 0o644)
 }

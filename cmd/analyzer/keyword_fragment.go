@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"unicode"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 )
@@ -13,7 +12,7 @@ const (
 )
 
 func keywordOnlyInsideWords(data []byte, raw string, keywords []string) bool {
-	if len(keywords) == 0 || hasDistinctiveKeyPrefix(raw) {
+	if len(keywords) == 0 || hasDistinctiveKeyPrefix(raw) || containsKeyword(raw, keywords) {
 		return false
 	}
 	rb := []byte(raw)
@@ -40,10 +39,20 @@ func keywordOnlyInsideWords(data []byte, raw string, keywords []string) bool {
 	return fragmentOnly
 }
 
-func keywordUses(before []byte, keywords []string) (fragments, whole int) {
-	lower := bytes.ToLower(before)
+func containsKeyword(raw string, keywords []string) bool {
+	lower := asciiLower([]byte(raw))
 	for _, kw := range keywords {
-		k := bytes.ToLower([]byte(kw))
+		if kw != "" && bytes.Contains(lower, asciiLower([]byte(kw))) {
+			return true
+		}
+	}
+	return false
+}
+
+func keywordUses(before []byte, keywords []string) (fragments, whole int) {
+	lower := asciiLower(before)
+	for _, kw := range keywords {
+		k := asciiLower([]byte(kw))
 		for off := 0; len(k) > 0; {
 			i := bytes.Index(lower[off:], k)
 			if i < 0 {
@@ -51,7 +60,7 @@ func keywordUses(before []byte, keywords []string) (fragments, whole int) {
 			}
 			start := off + i
 			off = start + 1
-			if isWholeWordAt(before, start, start+len(k)) {
+			if startsWord(before, start) {
 				whole++
 			} else {
 				fragments++
@@ -61,17 +70,27 @@ func keywordUses(before []byte, keywords []string) (fragments, whole int) {
 	return fragments, whole
 }
 
-func isWholeWordAt(text []byte, start, end int) bool {
-	return wordBreak(text, start) && wordBreak(text, end)
+func asciiLower(text []byte) []byte {
+	lower := bytes.Clone(text)
+	for i, c := range lower {
+		if c >= 'A' && c <= 'Z' {
+			lower[i] = c + 'a' - 'A'
+		}
+	}
+	return lower
 }
 
-func wordBreak(text []byte, at int) bool {
-	if at <= 0 || at >= len(text) {
+func startsWord(text []byte, at int) bool {
+	if at <= 0 {
 		return true
 	}
-	prev, next := rune(text[at-1]), rune(text[at])
-	if !unicode.IsLetter(prev) || !unicode.IsLetter(next) {
+	prev, next := text[at-1], text[at]
+	if !isASCIILetter(prev) {
 		return true
 	}
-	return unicode.IsLower(prev) && unicode.IsUpper(next)
+	return isASCIILower(prev) && !isASCIILower(next)
 }
+
+func isASCIILower(c byte) bool { return c >= 'a' && c <= 'z' }
+
+func isASCIILetter(c byte) bool { return isASCIILower(c) || (c >= 'A' && c <= 'Z') }
