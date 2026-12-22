@@ -54,9 +54,10 @@ var (
 		file image version dedup dedupe cache idempotency public publishable primary foreign partition sort object lookup
 		issue ticket next continuation encoded csrf name type
 		owner tenant alias prefix bucket dataset surrogate purge restore restored redis folder`)
-	// Of those, the ones that say nothing about a token or a secret, which can belong
-	// to a session or a build ("HONEYCOMB_SESSION_TOKEN").
-	scopeWords = wordSet("session object issue ticket page build run job image")
+	// Of those, the ones that make a token or a password no secret too: "next token",
+	// "hashed password". Any other names what the token is for: "PURGE_TOKEN", "REDIS_PASSWORD".
+	noSecretWords = wordSet(`id ids hash hashed digest checksum fingerprint etag count max min index row
+		next continuation cursor csrf encoded public publishable request dedup dedupe idempotency`)
 	// These are ordinary words too, so "the key ABC" names nothing.
 	weakWords = wordSet("key auth pass")
 	articles  = wordSet("the a an this that each every same whose which with")
@@ -182,6 +183,12 @@ func listHeading(line, above string) string {
 	return ""
 }
 
+// NameAndHeading is the line right before a value, and the line it is listed under.
+func NameAndHeading(before string) string {
+	line, above := lastLine(before)
+	return line + "\n" + listHeading(line, above)
+}
+
 func lastLine(s string) (line, above string) {
 	s = strings.TrimRight(s, " \t\r\n")
 	i := strings.LastIndexAny(s, "\r\n")
@@ -226,7 +233,7 @@ func kindOf(token, previous string, joined bool) nameKind {
 	} else if p := labelWords(previous); len(p) > 0 && !linkWords[p[len(p)-1]] {
 		qualifier = p[len(p)-1]
 	}
-	if identifierWords[qualifier] && (last == "key" || !scopeWords[qualifier]) {
+	if identifierWords[qualifier] && (last == "key" || noSecretWords[qualifier]) {
 		return identifierName
 	}
 	if weakWords[last] && !joined && (qualifier == "" || articles[qualifier] || last == "pass") {

@@ -301,7 +301,7 @@ func (s *scanner) scanText(ctx context.Context, data []byte, threshold float64) 
 	markLocalDummies(data, all)
 	for _, r := range all {
 		// Shadow mode only logs, so there it must not change which finding wins.
-		r.yields = s.vendorMode == suppressionEnforce && r.vendorWordOnly && !r.labelled
+		r.yields = s.vendorMode == suppressionEnforce && ((r.vendorWordOnly && !r.labelled) || accountEmailVendors[r.EntityType])
 		if r.EntityType == customdetectors.URLLoginCredentialName {
 			logins = append(logins, r)
 		} else {

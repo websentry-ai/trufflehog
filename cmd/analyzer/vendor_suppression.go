@@ -186,15 +186,17 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	return false, ""
 }
 
-const credentialLabelWindow = 500
+// credentialLabelWindow reaches the heading of a long list of keys.
+const credentialLabelWindow = 2000
 
 // idLikeToken is the shape that hashes, commit ids and document ids share with real
 // keys: a bare run, no longer than ids get unless it is all hex. A URL, a key block
 // or a long mixed run (an Azure account key) is not one.
 var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,48}|[0-9a-fA-F]+)$`)
 
-// dottedHex is two hex runs around a dot, a format that no hash or id has.
-var dottedHex = regexp.MustCompile(`^[0-9a-f]{8,}\.[0-9a-f]{8,}$`)
+// keyFormat is a format that no hash or id has: two hex runs around a dot (Fibery), or
+// hex in groups of 4, 4, 6, 6 and 8 (Everhour).
+var keyFormat = regexp.MustCompile(`^(?:[0-9a-f]{8,}\.[0-9a-f]{8,}|[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{6}-[0-9a-f]{6}-[0-9a-f]{8})$`)
 
 // isGroupedKey reports a value in four or more random groups ("WUQE768P-OQPR9EKP-…"),
 // a format that keys have. A UUID is an id, and a slug's groups are words.
@@ -267,7 +269,7 @@ func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, foun
 		raw := string(res.Raw)
 		// A detector that reads a whole connection string asks for more than a word.
 		isPartOfMatch := len(res.RawV2) > len(res.Raw) && bytes.Contains(res.RawV2, res.Raw) && bytes.Contains(data, res.RawV2)
-		if _, seen := candidates[raw]; seen || isPartOfMatch || !idLikeToken.MatchString(raw) || dottedHex.MatchString(raw) || isGroupedKey(raw) {
+		if _, seen := candidates[raw]; seen || isPartOfMatch || !idLikeToken.MatchString(raw) || keyFormat.MatchString(raw) || isGroupedKey(raw) {
 			continue
 		}
 		candidates[raw] = scramble(raw)
@@ -307,7 +309,7 @@ var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret\w*[\s"':=]*$`
 // finding, because a log can hold thousands of ids.
 func markLabelled(data []byte, findings []analyzeResult) {
 	seen, labelled, isClientSecret := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	names := map[string]string{} // the line up to a labelled value
+	names := map[string]string{} // the line up to a labelled value, and the line that heads it
 	lengths := map[int]bool{}
 	for _, f := range findings {
 		if !f.vendorWordOnly {
@@ -332,7 +334,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 			isClientSecret[v] = isClientSecret[v] || clientSecretName.MatchString(before)
 			labelled[v] = (!startsLine(before) || !hasWords(text[s+n:])) && classify.HasCredentialLabel(before)
 			if labelled[v] {
-				names[v] = strings.ToLower(before[strings.LastIndex(before, "\n")+1:])
+				names[v] = strings.ToLower(classify.NameAndHeading(before))
 			}
 		}
 	}

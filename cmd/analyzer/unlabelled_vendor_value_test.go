@@ -167,6 +167,10 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"PUSHER_APP_ID=1234567\nPUSHER_APP_KEY=" + hex40[:20] + "\nPUSHER_APP_SECRET=" + hex40[20:],
 		"cached honeycomb api key: " + hex32,
 		"cache API key for honeycomb: " + hex32,
+		"api_keys:\n  grafana: " + strings.Repeat("x", 600) + "\n  honeycomb: " + hex32,
+		"pusher:\n  app_id: 1234567\n  key: " + hex40[:20] + "\n  secret: " + hex40[20:],
+		"HONEYCOMB_PURGE_TOKEN=" + hex32,
+		"HONEYCOMB_TENANT_SECRET=" + hex32,
 		"api_keys:  # production\n  grafana: from-env\n  honeycomb: " + hex32,
 		"# box\ncurl -s -u jo.doe@acme.io:" + mix32 + " https://api.box.com",
 	} {
@@ -186,6 +190,7 @@ func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
 		"use mine for the download: hf_" + letters34,
 		"acme.fibery.io fibery " + hex32[:8] + "." + hex40[:35],
 		"everhour 4fd1-b7a0-9c3e52-86d1f0-a7b3c49e",
+		"everhour 4011-7700-903052-861010-17334948",
 		"ayrshare WUQE768P-OQPR9EKP-YKE9V9D6-LQDJD7KQ",
 		"ubidots BBFF-" + letters34[:30],
 		"Endpoint=https://acme.azconfig.io;Id=" + mix32[:20] + ";Secret=" + mix32 + letters34[:10] + "=",
@@ -225,6 +230,11 @@ func TestUnlabelledMatchDoesNotHideALogin(t *testing.T) {
 	require.Len(t, found, 1)
 	require.Equal(t, customdetectors.DBConnectionURIName, found[0].EntityType)
 
+	// OneDesk reads the end of a login ("Qx7rT2@prod-db.acme.io") as an email address.
+	found = vendorScanner(t, true).scan(context.Background(), []byte("onedesk Wq82xLp4Tz\nmysql://app:"+hex32+",Qx7rT2@prod-db.acme.io:3306/app"), 0.45)
+	require.Len(t, found, 1)
+	require.Equal(t, customdetectors.DBConnectionURIName, found[0].EntityType)
+
 	// Shadow mode returns what off returns.
 	modes := map[suppressionMode][]analyzeResult{}
 	for _, mode := range []suppressionMode{suppressionOff, suppressionShadow} {
@@ -245,7 +255,7 @@ func TestWeakDatabasePasswordOnARemoteHostIsReported(t *testing.T) {
 func TestDummyLoginPasswordsAreNotReported(t *testing.T) {
 	withGeneric := vendorScanner(t, true)
 	for _, pw := range []string{"unused", "not-a-real-password", "fake-pw", "insecure-dev", "localdev", "test1234", "none", "app"} {
-		for _, host := range []string{"localhost", "127.0.0.1", "[::1]", "db", "host.docker.internal", "db.example.com"} {
+		for _, host := range []string{"localhost", "127.0.0.1", "[::1]", "[0:0:0:0:0:0:0:1]", "db", "host.docker.internal", "db.example.com"} {
 			for _, scheme := range []string{"postgres", "mongodb"} {
 				doc := scheme + "://app:" + pw + "@" + host + ":5432/app"
 				assert.Empty(t, scanVendors(t, doc), doc)

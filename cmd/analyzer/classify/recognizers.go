@@ -3,6 +3,7 @@ package classify
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -889,7 +890,7 @@ func isLocalHost(afterAt string) bool {
 		hosts = hosts[:i]
 	}
 	for _, host := range strings.Split(strings.TrimRight(hosts, ","), ",") {
-		if strings.HasPrefix(host, "[::1]") {
+		if ip, _, ok := strings.Cut(strings.TrimPrefix(host, "["), "]"); ok && net.ParseIP(ip).IsLoopback() {
 			continue
 		}
 		host, _, _ = strings.Cut(host, ":")
