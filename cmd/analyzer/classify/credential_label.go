@@ -24,6 +24,10 @@ var (
 	curlUser = regexp.MustCompile(`\bcurl\s(?:(?:[^\n]|\\\n)*\s)?(?:-u|--user)[\s=]*["']?(?:[^\s:"']+:)?$`)
 	// purpose says what a key is for: "the api key for my project: ", "the key for honeycomb is ".
 	purpose = regexp.MustCompile(`(?i)\sfor (?:(?:the|this|my|our|your) )?[\w -]{1,30}(?::| is)\s*$`)
+	// optional is the empty half of a type: `key: str | None = "`.
+	optional = regexp.MustCompile(`\s*\|\s*(?:None|null|undefined)\b`)
+	// inPath is a value that ends a path: "GET /api/keys/".
+	inPath = regexp.MustCompile(`\w/$`)
 	// pinned is a path right before the version it is pinned to: "uses: docker/login-action@".
 	pinned = regexp.MustCompile(`(?:^|[\s"'=])[\w.-]+/[\w./-]+[:@]$`)
 	// cacheEntry is a key that names a cache entry: "cache miss, key=", "Cache restored from key: ".
@@ -69,17 +73,18 @@ var (
 	identifierWords = wordSet(`id ids identifier uuid guid hash hashed digest checksum fingerprint sha sha1 sha256 md5 etag
 		commit revision rev ref branch build run job trace span request session page cursor index row map count max min
 		file image version dedup dedupe cache idempotency public publishable primary foreign partition sort object lookup
-		issue ticket next continuation encoded csrf name type
+		issue ticket next continuation encoded csrf xsrf name type
 		owner tenant alias prefix bucket dataset surrogate purge restore restored redis folder`)
 	// Of those, the ones that make a token or a password no secret too: "next token",
 	// "hashed password". Any other names what the token is for: "PURGE_TOKEN", "REDIS_PASSWORD".
 	noSecretWords = wordSet(`id ids hash hashed digest checksum fingerprint etag count max min index row
-		next continuation cursor csrf encoded public publishable request dedup dedupe idempotency`)
+		next continuation cursor page csrf xsrf encoded public publishable request dedup dedupe idempotency`)
 	// Keys that are no secret: "storage key", "gpg: using EDDSA key".
 	keyKinds = wordSet(`s3 storage blob record message event group lock kafka kms rsa eddsa gpg ssh host node
 		query correlation natural unique duplicate composite document artifact missing`)
 	// These are ordinary words too, so "the key ABC" names nothing.
 	weakWords = wordSet("key auth pass")
+	ages      = wordSet("new old current")
 	articles  = wordSet("the a an this that each every same whose which with")
 	// Words between a name and its value: `"value": `, `--body `, `: string =`, "should be".
 	linkWords = wordSet(`name type value values default body string str text plaintext secure securestring parameter literal from data
@@ -114,7 +119,7 @@ func HasCredentialLabel(before string) bool {
 	if curlUser.MatchString(before) {
 		return true
 	}
-	if pinned.MatchString(before) || (cacheEntry.MatchString(before) && !apiKey.MatchString(before)) {
+	if inPath.MatchString(before) || pinned.MatchString(before) || (cacheEntry.MatchString(before) && !apiKey.MatchString(before)) {
 		return false
 	}
 	if reference.MatchString(before) || (bareKey.MatchString(before) && cacheStep.MatchString(before)) {
@@ -123,7 +128,11 @@ func HasCredentialLabel(before string) bool {
 	if m := inBrackets.FindStringSubmatch(before); m != nil && kindOf(m[1], "", true) != credentialName {
 		return false
 	}
-	before = purpose.ReplaceAllString(before, ":")
+	// "for the openweather call the api key is" holds the label itself.
+	if m := purpose.FindString(before); !slices.ContainsFunc(labelWords(m), func(w string) bool { return credentialWords[singular(w)] }) {
+		before = purpose.ReplaceAllString(before, ":")
+	}
+	before = optional.ReplaceAllString(before, "")
 	line, above := lastLine(before)
 	tokens := labelToken.FindAllString(line, -1)
 	// A line that only links ("  default = ", "  - ") continues the one above it.
@@ -164,6 +173,7 @@ func HasCredentialLabel(before string) bool {
 			return false
 		case linkName:
 			linked = true
+			joined = joined || token == "is" // "the key is "
 		default:
 			if distance++; named && !linked {
 				return headedAsCredential(line, above)
@@ -192,7 +202,6 @@ func headedAsCredential(line, above string) bool {
 // above it with less indentation, or as much, that ends in ":" ("api_keys:\n  grafana: …\n
 // honeycomb: ") or opens a map ("api_keys = {"), or a "[section]". outer is the text above it.
 func listHeading(line, above string) (heading, outer string) {
-	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t-")) }
 	lines := strings.Split(above, "\n")
 	flat := true           // no line in between is indented deeper, so an equal indent can still be the heading
 	closed, below := 0, "" // maps that end between lines[i] and the line
@@ -206,21 +215,32 @@ func listHeading(line, above string) (heading, outer string) {
 		}
 		isMap := l != uncommented
 		opens := strings.HasSuffix(l, ":") || (strings.HasSuffix(l, "=") && isMap)
-		if l != "" && (indent(l) < indent(line) || (opens && !isMap && flat && indent(l) == indent(line))) {
+		if l != "" && (indentOf(l) < indentOf(line) || (opens && !isMap && flat && indentOf(l) == indentOf(line))) {
 			if opens && (!isMap || closed <= 0) {
 				return l, strings.Join(lines[:i], "\n") + "\n"
 			}
 			return "", ""
 		}
-		flat = flat && (l == "" || indent(l) <= indent(line))
+		flat = flat && (l == "" || indentOf(l) <= indentOf(line))
 	}
 	return "", ""
 }
+
+func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, " \t-")) }
 
 // NameAndHeading is the line right before a value, and the line it is listed under.
 func NameAndHeading(before string) string {
 	line, above := lastLine(before)
 	heading, _ := listHeading(line, above)
+	if heading == "" {
+		// The call that a named argument belongs to: "pusher.Pusher(\n  secret=".
+		lines := strings.Split(above, "\n")
+		for i := len(lines) - 1; i >= 0 && heading == ""; i-- {
+			if strings.TrimSpace(lines[i]) != "" && indentOf(lines[i]) < indentOf(line) {
+				heading = lines[i]
+			}
+		}
+	}
 	return line + "\n" + heading
 }
 
@@ -258,7 +278,7 @@ func kindOf(token, previous string, joined bool) nameKind {
 	words = cutSuffix(words)
 	last := singular(words[len(words)-1])
 	if !credentialWords[last] {
-		if prefix, ok := cutFusedLabel(last); ok && !identifierWords[prefix] {
+		if prefix, ok := cutFusedLabel(last); ok && !identifierWords[prefix] && !keyKinds[prefix] {
 			return credentialName
 		}
 		if identifierWords[last] {
@@ -269,7 +289,7 @@ func kindOf(token, previous string, joined bool) nameKind {
 	qualifier := ""
 	if len(words) > 1 {
 		qualifier = words[len(words)-2]
-	} else if p := labelWords(previous); len(p) > 0 && !linkWords[p[len(p)-1]] {
+	} else if p := labelWords(previous); len(p) > 0 && (!linkWords[p[len(p)-1]] || ages[p[len(p)-1]]) {
 		qualifier = p[len(p)-1]
 	}
 	if last == "key" && keyKinds[qualifier] {
@@ -278,7 +298,7 @@ func kindOf(token, previous string, joined bool) nameKind {
 	if identifierWords[qualifier] && (last == "key" || noSecretWords[qualifier]) {
 		return identifierName
 	}
-	if weakWords[last] && !joined && (qualifier == "" || articles[qualifier] || last == "pass") {
+	if weakWords[last] && !joined && (qualifier == "" || articles[qualifier] || last != "key") {
 		return plainName
 	}
 	return credentialName

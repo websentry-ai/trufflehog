@@ -304,10 +304,11 @@ func holdsKeyword(d detectors.Detector, raw string) bool {
 // clientSecretName is the name of an OAuth client's secret, right before its value.
 var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret\w*[\s"':=]*$`)
 
-// clientIDName and clientSecretValue find an OAuth pair whose detector reports the id alone (Instamojo).
+// clientIDName and clientSecretValue find an OAuth pair whose detector reports the id alone
+// (Instamojo). Both names start the same: INSTAMOJO_CLIENT_ID, INSTAMOJO_CLIENT_SECRET.
 var (
-	clientIDName      = regexp.MustCompile(`(?i)client[\s_-]*id[\s"':=]*$`)
-	clientSecretValue = regexp.MustCompile(`(?i)client[\s_-]*secret[\s"':=]+[a-z0-9_-]{16}`)
+	clientIDName      = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*id[\s"':=]*$`)
+	clientSecretValue = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*secret[\s"':=]+[a-z0-9_-]{16}`)
 )
 
 // markLabelled sets labelled on each vendor-word finding where some occurrence of its
@@ -329,7 +330,10 @@ func markLabelled(data []byte, findings []analyzeResult) {
 		}
 	}
 	text := string(data)
-	hasClientSecret := clientSecretValue.MatchString(text)
+	hasClientSecret := map[string]bool{}
+	for _, m := range clientSecretValue.FindAllStringSubmatch(text, -1) {
+		hasClientSecret[m[1]] = true
+	}
 	for n := range lengths {
 		for s := 0; s+n <= len(text); s++ {
 			v := text[s : s+n]
@@ -342,7 +346,10 @@ func markLabelled(data []byte, findings []analyzeResult) {
 				continue
 			}
 			before := text[max(s-credentialLabelWindow, 0):s]
-			isLabel := classify.HasCredentialLabel(before) || (hasClientSecret && clientIDName.MatchString(before))
+			isLabel := classify.HasCredentialLabel(before)
+			if id := clientIDName.FindStringSubmatch(before); id != nil && len(hasClientSecret) > 0 {
+				isLabel = isLabel || hasClientSecret[id[1]]
+			}
 			if !isLabel || (startsLine(before) && hasWords(text[s+n:])) {
 				continue
 			}
@@ -366,9 +373,12 @@ func markLabelled(data []byte, findings []analyzeResult) {
 }
 
 // startsLine and hasWords find a line of its own, such as "<commit> fix the login" in
-// a list of commits: the line above it does not name its first word.
+// a list of commits: the line above it does not name its first word, unless it ends in
+// ":" or goes on ("--api-key \").
 func startsLine(before string) bool {
-	return strings.HasSuffix(strings.TrimRight(before, " \t"), "\n")
+	line := strings.TrimRight(before, " \t")
+	return strings.HasSuffix(line, "\n") && !strings.HasSuffix(strings.TrimRight(line, " \t\r\n"), ":") &&
+		!strings.HasSuffix(strings.TrimRight(line, " \t\r\n"), `\`)
 }
 
 func hasWords(after string) bool {
