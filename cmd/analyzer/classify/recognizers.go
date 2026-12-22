@@ -826,9 +826,9 @@ func isLowerWordSeg(s string) bool {
 	return isPronounceableSeg(s)
 }
 
-// IsPlaceholderURI matches basic-auth URIs whose userinfo is a well-known dummy
-// credential pair (user:pass@host). It keys ONLY on the userinfo — never the host —
-// so real credentials embedded on a local/example host are not suppressed.
+// IsPlaceholderURI matches URIs whose userinfo is a well-known dummy pair
+// (user:pass@host) or holds a placeholder password. It keys ONLY on the userinfo —
+// never the host — so real credentials on a local/example host are not suppressed.
 func IsPlaceholderURI(v string) bool {
 	i := strings.Index(v, "://")
 	if i < 0 {
@@ -839,7 +839,17 @@ func IsPlaceholderURI(v string) bool {
 	if at < 0 {
 		return false
 	}
-	return placeholderUserinfo[strings.ToLower(rest[:at])]
+	if placeholderUserinfo[strings.ToLower(rest[:at])] {
+		return true
+	}
+	user, pw, ok := strings.Cut(rest[:at], ":")
+	return ok && (IsPlaceholderPassword(pw) || IsUserNamePassword(user, pw))
+}
+
+// IsUserNamePassword matches the local-database habit of repeating a plain-word
+// user name as the password (app:app@).
+func IsUserNamePassword(user, pw string) bool {
+	return pw != "" && pw == user && strings.Trim(pw, "abcdefghijklmnopqrstuvwxyz") == ""
 }
 
 var placeholderUserinfo = map[string]bool{
@@ -848,9 +858,6 @@ var placeholderUserinfo = map[string]bool{
 	"user:pass123": true, "username:pass": true, "root:root": true,
 }
 
-// IsPlaceholderPassword matches a URL-login password that is a well-known dummy
-// value, for detectors that report the password alone rather than the URI. Like
-// IsPlaceholderURI it keys only on the credential, never the host.
 // BasicAuthPassword returns the password of a base64 "user:password" value, or
 // "" when v is not one.
 func BasicAuthPassword(v string) string {
@@ -869,12 +876,17 @@ func IsPlaceholderBasicAuth(v string) bool {
 	return pw != "" && IsPlaceholderPassword(pw)
 }
 
+// IsPlaceholderPassword matches a URL-login password that is a well-known dummy
+// value, for detectors that report the password alone rather than the URI. Like
+// IsPlaceholderURI it keys only on the credential, never the host.
 func IsPlaceholderPassword(v string) bool {
 	lower := strings.ToLower(v)
-	if placeholderPasswords[lower] {
+	// "test123" and "password1" are the same dummies with a counter.
+	if placeholderPasswords[lower] || placeholderPasswords[strings.TrimRight(lower, "0123456789")] {
 		return true
 	}
-	for _, m := range []string{"your_", "your-", "change-me", "change_me", "do-not-use", "do_not_use"} {
+	for _, m := range []string{"your_", "your-", "change-me", "change_me", "do-not-use", "do_not_use",
+		"not-a-real", "not_a_real", "not-real", "not_real"} {
 		if strings.Contains(lower, m) {
 			return true
 		}
@@ -892,6 +904,7 @@ func IsPlaceholderPassword(v string) bool {
 var placeholderWords = map[string]bool{
 	"example": true, "redacted": true, "placeholder": true, "dummy": true, "sample": true, "changeme": true,
 	"replace": true, "yourkey": true, "yourtoken": true, "yourpassword": true, "xxxx": true,
+	"fake": true, "mock": true, "unused": true, "ignored": true, "invalid": true, "insecure": true, "notreal": true,
 }
 
 // The password halves of placeholderUserinfo, plus the defaults of local brokers,
@@ -900,6 +913,9 @@ var placeholderPasswords = map[string]bool{
 	"pass": true, "password": true, "passwd": true, "secret": true, "pass123": true,
 	"admin": true, "root": true, "guest": true, "changeme": true,
 	"postgres": true, "mysql": true, "anonymous": true, "tiger": true, "default": true, "test": true,
+	"ignore": true, "none": true, "null": true, "nil": true, "undefined": true, "empty": true, "todo": true,
+	"foo": true, "bar": true, "baz": true, "foobar": true, "dev": true, "local": true, "localdev": true,
+	"testpass": true, "testpassword": true, "devpass": true, "devpassword": true, "mypassword": true, "mysecretpassword": true,
 }
 
 // IsAtlassianNoise matches only non-credential shapes for the Atlassian/JiraToken

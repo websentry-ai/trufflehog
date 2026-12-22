@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,6 +75,11 @@ type analyzeResult struct {
 	Source     string            `json:"source"`
 	Metadata   map[string]string `json:"metadata,omitempty"`
 	raw        string
+	// vendorWordOnly: the detector keyed on a vendor's name near the value, and
+	// nothing in the value itself says it is that vendor's credential.
+	vendorWordOnly bool
+	// parts are the other values of a credential made of several, such as a client secret.
+	parts []string
 }
 
 type scanner struct {
@@ -652,6 +659,9 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 				Source:     "trufflehog",
 				Metadata:   exposedMetadata(res.ExtraData),
 				raw:        string(res.Raw),
+
+				vendorWordOnly: isVendorWordOnly(match.Keywords(), string(res.Raw)),
+				parts:          slices.Collect(maps.Values(res.SecretParts)),
 			})
 			out = append(out, secretPartResults(runes, entity, res, score, runeBase)...)
 		}

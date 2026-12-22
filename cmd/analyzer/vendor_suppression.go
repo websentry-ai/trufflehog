@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
@@ -16,6 +17,7 @@ const (
 	reasonVendorStructuralEmbedded   = "vendor_structural_embedded"
 	reasonVendorStructuralNoise      = "vendor_structural_noise"
 	reasonVendorStructuralInURL      = "vendor_structural_in_url"
+	reasonVendorUnlabelled           = "vendor_unlabelled_value"
 )
 
 const digestContextWindow = 48
@@ -124,10 +126,13 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	// A login's password is a credential by its position, so the context rules
 	// below, written for tokens in free text, don't apply; only its own rule does.
 	if f.EntityType == customdetectors.URLLoginCredentialName {
-		if rule := vendorStructuralRules[f.EntityType]; rule.match(f.raw) {
+		if rule := vendorStructuralRules[f.EntityType]; rule.match(f.raw) || repeatsUserName(data, f.raw) {
 			return true, rule.reason
 		}
 		return false, ""
+	}
+	if accountEmailVendors[f.EntityType] || classify.IsPlaceholderURI(f.raw) {
+		return true, reasonVendorStructuralNoise
 	}
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
 		return true, reasonVendorStructuralDigest
@@ -162,19 +167,69 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	}) {
 		return true, reasonVendorStructuralEmbedded
 	}
-	rule, ok := vendorStructuralRules[f.EntityType]
-	if !ok {
-		return false, ""
+	if rule, ok := vendorStructuralRules[f.EntityType]; ok && rule.match(f.raw) &&
+		(!rule.vetoable || (contextSuppressed(data, f.raw, alwaysBenignAt) && !credentialSuffixLabeled(data, f.raw))) {
+		return true, rule.reason
 	}
-	if !rule.match(f.raw) {
-		return false, ""
+	if f.vendorWordOnly && !hasDistinctiveKeyPrefix(f.raw) && !anyPartLabelled(data, f) {
+		return true, reasonVendorUnlabelled
 	}
-	if rule.vetoable {
-		if !contextSuppressed(data, f.raw, alwaysBenignAt) || credentialSuffixLabeled(data, f.raw) {
-			return false, ""
+	return false, ""
+}
+
+const credentialLabelWindow = 64
+
+// idLikeToken is the shape that hashes, commit ids and document ids share with real
+// keys: a bare run, no longer than ids get unless it is all hex. A URL, a key block
+// or a long mixed run (an Azure account key) is not one.
+var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,63}|[0-9a-fA-F]+)$`)
+
+// accountEmailVendors report a login pair by its email address, which is not a secret,
+// when the "password" is any word near the vendor's name.
+var accountEmailVendors = map[string]bool{"Mrticktock": true, "Onedesk": true, "ZipBooks": true}
+
+// repeatsUserName reports whether a login repeats a plain-word user name as its
+// password ("://app:app@").
+func repeatsUserName(data []byte, pw string) bool {
+	return classify.IsUserNamePassword(pw, pw) && bytes.Contains(data, []byte("://"+pw+":"+pw+"@"))
+}
+
+// isVendorWordOnly reports whether raw is an id-like run that its detector's keywords
+// say nothing about. A detector for a prefixed key lists the prefix ("ghp_", "AKIA")
+// as its keyword; one for an unprefixed key can only list the vendor's name
+// ("honeycomb"), so any hash or id within 40 characters of it matches. A value that
+// holds the name but no digit is a file or package name ("mockaroo.go").
+func isVendorWordOnly(keywords []string, raw string) bool {
+	if !idLikeToken.MatchString(raw) {
+		return false
+	}
+	lower := strings.ToLower(raw)
+	for _, k := range keywords {
+		if strings.Contains(lower, strings.ToLower(k)) {
+			return !strings.ContainsAny(raw, "0123456789")
 		}
 	}
-	return true, rule.reason
+	return true
+}
+
+// anyPartLabelled reports whether some occurrence of the value, or of another part
+// of the same credential (a client id next to its client_secret), follows a label
+// naming it a credential.
+func anyPartLabelled(data []byte, f analyzeResult) bool {
+	for i, part := range append([]string{f.raw}, f.parts...) {
+		if !bytes.Contains(data, []byte(part)) {
+			if i == 0 {
+				return true // decoded or rebuilt by its detector, so there is no label to read
+			}
+			continue
+		}
+		if part != "" && !allOccurrences(data, part, func(d []byte, s int) bool {
+			return !classify.HasCredentialLabel(string(d[max(s-credentialLabelWindow, 0):s]))
+		}) {
+			return true
+		}
+	}
+	return false
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a
