@@ -134,7 +134,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 		}
 		return false, ""
 	}
-	if (accountEmailVendors[f.EntityType] && !assignedPassword.Match(data)) || classify.IsPlaceholderURI(f.raw) {
+	if login := accountEmailVendors[f.EntityType]; (login != nil && !login.Match(data)) || classify.IsPlaceholderURI(f.raw) {
 		return true, reasonVendorStructuralNoise
 	}
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
@@ -188,11 +188,16 @@ const credentialLabelWindow = 64
 var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,48}|[0-9a-fA-F]+)$`)
 
 // accountEmailVendors report a login pair by its email address and take any word near
-// the vendor's name for the password, so they need a password assigned in the text.
-var (
-	accountEmailVendors = map[string]bool{"Mrticktock": true, "Onedesk": true, "ZipBooks": true}
-	assignedPassword    = regexp.MustCompile(`(?i)(?:password|passwd|pwd|pass)["'\\]*\s*[:=]\s*["'\\]*[^\s"'\\]{6,}`)
-)
+// the vendor's name for the password, so they need a password assigned near that name.
+var accountEmailVendors = map[string]*regexp.Regexp{
+	"Mrticktock": passwordFor("mrticktock"),
+	"Onedesk":    passwordFor("onedesk"),
+	"ZipBooks":   passwordFor("zipbooks"),
+}
+
+func passwordFor(vendor string) *regexp.Regexp {
+	return regexp.MustCompile(`(?i)` + vendor + `(?:.|\s){0,80}?(?:password|passwd|pwd|pass)["'\\]*\s*[:=]\s*["'\\]*[^\s"'\\]{6,}`)
+}
 
 // isLoginPassword reports whether a detector reports the password of a URL login.
 func isLoginPassword(entity string) bool {
