@@ -45,7 +45,7 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"dropbox file id " + mix32,
 		"pkg/detectors/mockaroo/mockaroo.go | 4 +-",
 		"honeycomb team=" + hex32,
-		"zipbooks invoice from jo.doe@acme.io for the March lamp order, see the notes further down in this thread.\n\nstaging db password: Harbor42Lamp",
+		"zipbooks: jo.doe@acme.io sent the invoice, staging db password: Harbor42Lamp",
 		"HONEYCOMB_TOKEN=abc DEPLOY_REF=" + hex32 + " honeycomb",
 		"HONEYCOMB_API_KEY=$KEY\nGIT_SHA=" + hex32,
 		`{"token":"***","team":"` + hex32 + `","svc":"honeycomb"}`,
@@ -102,6 +102,7 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"honeycomb_api_keys:\n  - " + hex32,
 		"<key>HoneycombApiKey</key>\n<string>" + hex32 + "</string>",
 		"| Honeycomb API key | `" + hex32 + "` |",
+		`{"zipbooks": {"email": "jo.doe@acme.io", "password": "Harbor42Lamp"}}`,
 		"ZIPBOOKS_EMAIL=jo.doe@acme.io\nZIPBOOKS_PASSWORD=Harbor42Lamp",
 		"zipbooks login: jo.doe@acme.io\nzipbooks password: Harbor42Lamp",
 	} {
