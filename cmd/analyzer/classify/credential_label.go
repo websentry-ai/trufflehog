@@ -19,7 +19,9 @@ var (
 	assigned = regexp.MustCompile(`[^:=]==?>?[\s\\"'\[({]*$`)
 	// curlUser is the login slot of curl, where a key is the user or its password:
 	// `-u `, `-u jo@acme.io:`.
-	curlUser = regexp.MustCompile(`(?:^|\s)(?:-u|--user)[\s=]*["']?(?:[^\s:"']+:)?$`)
+	curlUser = regexp.MustCompile(`\bcurl\s(?:[^\n]*\s)?(?:-u|--user)[\s=]*["']?(?:[^\s:"']+:)?$`)
+	// purpose says what a key is for: "the api key for my project: ".
+	purpose = regexp.MustCompile(`(?i)\sfor (?:the|this|my|our|your) [\w -]{1,30}:\s*$`)
 
 	labelMarkup = strings.NewReplacer(`\n`, "\n", `\t`, " ", "*", "", "`", "")
 )
@@ -41,15 +43,16 @@ var (
 	identifierWords = wordSet(`id ids identifier uuid guid hash hashed digest checksum fingerprint sha sha1 sha256 md5 etag
 		commit revision rev ref branch build run job trace span request session page cursor index row map count max min
 		file image version dedup dedupe cache idempotency public publishable primary foreign partition sort object lookup
-		issue project ticket next continuation encoded csrf name type`)
+		issue ticket next continuation encoded csrf name type
+		owner tenant alias prefix bucket service dataset`)
 	// Of those, the ones that say nothing about a token or a secret, which can belong
-	// to a project or a session ("CODACY_PROJECT_TOKEN").
-	scopeWords = wordSet("project session object issue ticket page build run job image")
+	// to a session or a build ("HONEYCOMB_SESSION_TOKEN").
+	scopeWords = wordSet("session object issue ticket page build run job image")
 	// These are ordinary words too, so "the key ABC" names nothing.
 	weakWords = wordSet("key auth pass")
 	articles  = wordSet("the a an this that each every same whose which with")
 	// Words between a name and its value: `"value": `, `--body `, `: string =`, "should be".
-	linkWords = wordSet(`value values default body string str text plaintext secure securestring type parameter literal from data
+	linkWords = wordSet(`name type value values default body string str text plaintext secure securestring parameter literal from data
 		var let const set to is be was are now should will old new current`)
 	// Request headers that carry a vendor's key without saying so.
 	vendorKeyHeaders = wordSet("x-honeycomb-team x-jfrog-art-api x-metabase-session")
@@ -80,14 +83,15 @@ func HasCredentialLabel(before string) bool {
 	if curlUser.MatchString(before) {
 		return true
 	}
+	before = purpose.ReplaceAllString(before, ":")
 	line, above := lastLine(before)
 	tokens := labelToken.FindAllString(line, -1)
-	// A line that only links ("  default = ", "  - ") continues the one above it, and
-	// so does an entry of a list ("api_keys:\n  honeycomb: ").
-	above = strings.TrimSpace(above)
-	if strings.HasSuffix(above, ":") || !slices.ContainsFunc(tokens, func(t string) bool { return kindOf(t, "", false) != linkName }) {
-		line, _ = lastLine(above)
+	// A line that only links ("  default = ", "  - ") continues the one above it.
+	if !slices.ContainsFunc(tokens, func(t string) bool { return kindOf(t, "", false) != linkName }) {
+		line, _ = lastLine(strings.TrimSpace(above))
 		tokens = append(labelToken.FindAllString(line, -1), tokens...)
+	} else if heading := listHeading(line, above); heading != "" {
+		tokens = append(labelToken.FindAllString(heading, -1), tokens...)
 	}
 	// headers.set("X-Api-Key", "…"), | API key | … |, env.API_KEY || "…"
 	for n := len(tokens); n > 0 && (tokens[n-1] == "," || tokens[n-1] == "|"); n-- {
@@ -131,6 +135,22 @@ func HasCredentialLabel(before string) bool {
 	return false
 }
 
+// listHeading is the line that a "name: value" line is listed under: the nearest one
+// above it with less indentation ("api_keys:\n  grafana: …\n  honeycomb: ").
+func listHeading(line, above string) string {
+	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t-")) }
+	lines := strings.Split(strings.TrimRight(above, "\r\n"), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimRight(lines[i], " \t\r"); l != "" && indent(l) < indent(line) {
+			if strings.HasSuffix(l, ":") {
+				return l
+			}
+			return ""
+		}
+	}
+	return ""
+}
+
 func lastLine(s string) (line, above string) {
 	s = strings.TrimRight(s, " \t\r\n")
 	i := strings.LastIndexAny(s, "\r\n")
@@ -150,14 +170,15 @@ func lastRune(s string) string {
 // credential, "token_id" an identifier. previous is the word before a name that is
 // a single word ("api key"); joined is true when an operator ties the name to a value.
 func kindOf(token, previous string, joined bool) nameKind {
-	words := labelWords(token)
+	// "process.env.API_KEY" is named by its last part.
+	words := labelWords(token[strings.LastIndexAny(token, "./")+1:])
 	if len(words) == 0 {
 		return linkName
 	}
 	if !slices.ContainsFunc(words, func(w string) bool { return !linkWords[w] }) {
 		return linkName
 	}
-	words = cutSuffix(words, token)
+	words = cutSuffix(words)
 	last := singular(words[len(words)-1])
 	if !credentialWords[last] {
 		if prefix, ok := cutFusedLabel(last); ok && !identifierWords[prefix] {
@@ -171,7 +192,7 @@ func kindOf(token, previous string, joined bool) nameKind {
 	qualifier := ""
 	if len(words) > 1 {
 		qualifier = words[len(words)-2]
-	} else if p := labelWords(previous); len(p) > 0 {
+	} else if p := labelWords(previous); len(p) > 0 && !linkWords[p[len(p)-1]] {
 		qualifier = p[len(p)-1]
 	}
 	if identifierWords[qualifier] && (last == "key" || !scopeWords[qualifier]) {
@@ -184,17 +205,9 @@ func kindOf(token, previous string, joined bool) nameKind {
 }
 
 // cutSuffix drops the words after the last telling one: "GITLAB_TOKEN_PROD" and
-// "API_KEY_1" name a token and a key. A name that starts with that word is something
-// else ("token_bucket"), unless it is a constant ("TOKEN_PROD").
-func cutSuffix(words []string, token string) []string {
-	if strings.ContainsAny(token, "./") {
-		return words
-	}
-	first := 1
-	if token == strings.ToUpper(token) {
-		first = 0
-	}
-	for i := len(words) - 1; i >= first; i-- {
+// "API_KEY_1" name a token and a key.
+func cutSuffix(words []string) []string {
+	for i := len(words) - 1; i >= 0; i-- {
 		if _, fused := cutFusedLabel(words[i]); fused || credentialWords[singular(words[i])] || identifierWords[words[i]] {
 			return words[:i+1]
 		}

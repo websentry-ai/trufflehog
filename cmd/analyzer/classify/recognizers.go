@@ -845,7 +845,7 @@ func IsPlaceholderURI(v string) bool {
 		return true
 	}
 	user, pw, ok := strings.Cut(rest[:at], ":")
-	return ok && (saysPlaceholder(strings.ToLower(pw)) || IsLocalDummyLogin(user, pw, rest[at+1:]))
+	return ok && (SaysPlaceholder(pw) || IsLocalDummyLogin(user, pw, rest[at+1:]))
 }
 
 // IsLocalDummyLogin matches the throwaway logins of a development database: the
@@ -926,11 +926,12 @@ func IsPlaceholderBasicAuth(v string) bool {
 // IsPlaceholderURI it keys only on the credential, never the host.
 func IsPlaceholderPassword(v string) bool {
 	lower := strings.ToLower(v)
-	return placeholderPasswords[lower] || saysPlaceholder(lower)
+	return placeholderPasswords[lower] || SaysPlaceholder(lower)
 }
 
-// saysPlaceholder matches a lower-case password that says it is not a real one.
-func saysPlaceholder(lower string) bool {
+// SaysPlaceholder matches a password that says it is not a real one.
+func SaysPlaceholder(v string) bool {
+	lower := strings.ToLower(v)
 	for _, m := range []string{"your_", "your-", "change-me", "change_me", "do-not-use", "do_not_use",
 		"not-a-real", "not_a_real", "not-real", "not_real"} {
 		if strings.Contains(lower, m) {

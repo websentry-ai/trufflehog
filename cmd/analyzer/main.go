@@ -78,6 +78,7 @@ type analyzeResult struct {
 	// nothing in the value itself says it is that vendor's credential.
 	vendorWordOnly bool
 	labelled       bool // a vendorWordOnly value that the text names as a credential
+	yields         bool // an unlabelled vendorWordOnly value, which loses every overlap
 	localDummy     bool // a login password used only for throwaway local logins
 }
 
@@ -295,6 +296,8 @@ func (s *scanner) scanText(ctx context.Context, data []byte, threshold float64) 
 	markLabelled(data, all)
 	markLocalDummies(data, all)
 	for _, r := range all {
+		// Shadow mode only logs, so there it must not change which finding wins.
+		r.yields = s.vendorMode == suppressionEnforce && r.vendorWordOnly && !r.labelled
 		if r.EntityType == customdetectors.URLLoginCredentialName {
 			logins = append(logins, r)
 		} else {
@@ -684,8 +687,8 @@ func dedupeOverlapping(in []analyzeResult) []analyzeResult {
 		a, b := ranked[i], ranked[j]
 		// Suppression drops an unlabelled vendor-word match, so it must not take a
 		// real finding on the same text down with it.
-		if ua, ub := a.vendorWordOnly && !a.labelled, b.vendorWordOnly && !b.labelled; ua != ub {
-			return ub
+		if a.yields != b.yields {
+			return b.yields
 		}
 		if a.Score != b.Score {
 			return a.Score > b.Score

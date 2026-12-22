@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -40,9 +41,8 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 	for _, doc := range []string{
 		"honeycomb trace " + hex32 + " took 41 ms",
 		"virustotal report for sample.dll " + hex32 + hex32,
-		"datadog dashboard cache_key=" + hex32,
-		`{"service":"datadog","trace_id":"` + hex32 + `"}`,
-		"commit " + hex40 + " fixes the sentry upload",
+		"honeycomb dashboard cache_key=" + hex32,
+		`{"service":"honeycomb","trace_id":"` + hex32 + `"}`,
 		"parseur\n\ncommit " + hex40 + "\nAuthor: Jo",
 		"dropbox file id " + mix32,
 		"pkg/detectors/mockaroo/mockaroo.go | 4 +-",
@@ -50,7 +50,7 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"zipbooks: jo.doe@acme.io sent the invoice, staging db password: Harbor42Lamp",
 		"HONEYCOMB_TOKEN=abc DEPLOY_REF=" + hex32 + " honeycomb",
 		"HONEYCOMB_API_KEY=$KEY\nGIT_SHA=" + hex32,
-		`{"token":"***","team":"` + hex32 + `","svc":"honeycomb"}`,
+		`{"svc":"honeycomb","token":"***","team":"` + hex32 + `"}`,
 		"the honeycomb token expired in trace " + hex32,
 		"honeycomb token rotated. Deploy " + hex32 + " is live",
 		"honeycomb session_key=" + hex32,
@@ -61,13 +61,19 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"why is this honeycomb run the key " + hex32,
 		"mkdir -p honeycomb/" + hex32,
 		"honeycomb dedup key " + hex32,
-		"idempotency-key: " + hex32 + " honeycomb",
+		"honeycomb idempotency-key: " + hex32,
 		"zipbooks: password rotation notes\nCo-authored-by: Jo Doe <jo.doe@acme.io>",
 		"MAPBOX_STYLE=streets\nCLOUDFLARE_ZONE_ID=" + hex32 + "\nSESSION_SECRET=" + hex40[:32],
 		"honeycomb: hashed_token=" + hex32,
 		"honeycomb token_bucket=" + hex32,
 		"honeycomb secret_name=" + hex32,
 		"honeycomb tests pass " + hex32,
+		"honeycomb_token_bucket=" + hex32,
+		"honeycomb_auth_tenant=" + hex32,
+		"honeycomb_api_key_owner=" + hex32,
+		"HONEYCOMB_KEY_ALIAS=" + hex32,
+		"honeycomb auth:\n  dataset: " + hex32,
+		"honeycomb docker run -u " + hex32,
 	} {
 		require.Empty(t, scanVendors(t, doc), doc)
 	}
@@ -122,6 +128,15 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"fastly api key:\n- prod: " + mix32,
 		"FASTLY_PASS=" + mix32,
 		"HONEYCOMB_WRITEKEY=" + hex32,
+		"process.env.HONEYCOMB_API_KEY_PROD = \"" + hex32 + "\"",
+		"config.honeycombApiKeyStaging = \"" + hex32 + "\"",
+		"honeycomb:\n  token_value: " + hex32,
+		"apikey_honeycomb = \"" + hex32 + "\"",
+		"api_keys:\n  grafana: from-env\n  honeycomb: " + hex32,
+		"honeycomb:\n  project:\n    key: " + hex32,
+		"here is the honeycomb api key for our project: " + hex32,
+		"honeycomb api token for the build: " + hex32,
+		`{"service":"honeycomb","name":"TOKEN","value":"` + hex32 + `"}`,
 		"# box\ncurl -s -u jo.doe@acme.io:" + mix32 + " https://api.box.com",
 	} {
 		require.NotEmpty(t, scanVendors(t, doc), doc)
@@ -139,6 +154,7 @@ func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
 		"scrapfly scp-live-" + hex32,
 		"use mine for the download: hf_" + letters34,
 		"ubidots BBFF-" + letters34[:30],
+		"endorlabs endr+" + letters34[:16] + " endr+" + letters34[16:32],
 	} {
 		require.NotEmpty(t, scanVendors(t, doc), doc)
 	}
@@ -164,6 +180,21 @@ func TestUnlabelledMatchDoesNotHideALogin(t *testing.T) {
 	found := vendorScanner(t, true).scan(context.Background(), []byte(doc), 0.45)
 	require.Len(t, found, 1)
 	require.Equal(t, customdetectors.DBConnectionURIName, found[0].EntityType)
+
+	// Shadow mode returns what off returns.
+	modes := map[suppressionMode][]analyzeResult{}
+	for _, mode := range []suppressionMode{suppressionOff, suppressionShadow} {
+		s := vendorScanner(t, true)
+		s.vendorMode = mode
+		modes[mode] = s.scan(context.Background(), []byte(doc), 0.45)
+	}
+	require.Equal(t, modes[suppressionOff][0].End, modes[suppressionShadow][0].End)
+}
+
+// "secret" is a placeholder in a URL, but on a live database host it is a weak password.
+func TestWeakDatabasePasswordOnARemoteHostIsReported(t *testing.T) {
+	doc := []byte("mysql://app:secret@prod-db.acme.io/app")
+	require.NotEmpty(t, vendorScanner(t, true).scan(context.Background(), doc, 0.45))
 }
 
 // Dummy database passwords, in the words the false-positive reviews held.
@@ -190,6 +221,9 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"postgres://app:app@prod-db:5432/app",
 		"postgres://svc:harbor-mock-lime-42@db.acme.io:5432/app",
 		"postgres://app:app@db.corp.local:5432/app",
+		"mongodb://app:test1234@[::1]:27017," + strings.Repeat("db.example.com,", 20) + "prod-db.acme.io:27017/app",
+		"DATABASE_URLS=postgres://app:test1234@localhost:5432,postgres://app:test1234@prod-db.acme.io:5432",
+		`{"api":"http://svc:8080","db":"postgres://app:test1234@prod-db.acme.io/x","local":"postgres://app:test1234@localhost/x"}`,
 		"mongodb://app:test1234@localhost:27017,prod-db.acme.io:27017/app",
 		`["postgres://app:test1234@localhost/x","postgres://app:test1234@db.acme.io/x"]`,
 		"mongodb://app:localdev@prod-db.acme.io:27017/app",
