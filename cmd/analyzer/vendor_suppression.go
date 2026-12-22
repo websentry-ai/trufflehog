@@ -194,9 +194,9 @@ const credentialLabelWindow = 2000
 // or a long mixed run (an Azure account key) is not one.
 var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,48}|[0-9a-fA-F]+)$`)
 
-// keyFormat is a format that no hash or id has: two hex runs around a dot (Fibery), or
-// hex in groups of 4, 4, 6, 6 and 8 (Everhour).
-var keyFormat = regexp.MustCompile(`^(?:[0-9a-f]{8,}\.[0-9a-f]{8,}|[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{6}-[0-9a-f]{6}-[0-9a-f]{8})$`)
+// keyFormat is a format that no hash or id has: two hex runs around a dot (Fibery),
+// hex in groups of 4, 4, 6, 6 and 8 (Everhour), or four groups of 8 capitals and digits (Ayrshare).
+var keyFormat = regexp.MustCompile(`^(?:[0-9a-f]{8,}\.[0-9a-f]{8,}|[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{6}-[0-9a-f]{6}-[0-9a-f]{8}|(?:[A-Z0-9]{8}-){3}[A-Z0-9]{8})$`)
 
 // isGroupedKey reports a value in four or more random groups ("WUQE768P-OQPR9EKP-…"),
 // a format that keys have. A UUID is an id, and a slug's groups are words.
@@ -304,6 +304,12 @@ func holdsKeyword(d detectors.Detector, raw string) bool {
 // clientSecretName is the name of an OAuth client's secret, right before its value.
 var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret\w*[\s"':=]*$`)
 
+// clientIDName and clientSecretValue find an OAuth pair whose detector reports the id alone (Instamojo).
+var (
+	clientIDName      = regexp.MustCompile(`(?i)client[\s_-]*id[\s"':=]*$`)
+	clientSecretValue = regexp.MustCompile(`(?i)client[\s_-]*secret[\s"':=]+[a-z0-9_-]{16}`)
+)
+
 // markLabelled sets labelled on each vendor-word finding where some occurrence of its
 // value follows a label naming it a credential, or the secret it is paired with does. One pass over the text serves every
 // finding, because a log can hold thousands of ids.
@@ -323,6 +329,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 		}
 	}
 	text := string(data)
+	hasClientSecret := clientSecretValue.MatchString(text)
 	for n := range lengths {
 		for s := 0; s+n <= len(text); s++ {
 			v := text[s : s+n]
@@ -330,8 +337,13 @@ func markLabelled(data []byte, findings []analyzeResult) {
 				continue
 			}
 			seen[v] = true
+			// A piece of a longer value is another value.
+			if (s+n < len(text) && isAlnumByte(text[s+n])) || (s > 0 && isAlnumByte(text[s-1]) && !strings.HasSuffix(text[:s-1], `\`)) {
+				continue
+			}
 			before := text[max(s-credentialLabelWindow, 0):s]
-			if (startsLine(before) && hasWords(text[s+n:])) || !classify.HasCredentialLabel(before) {
+			isLabel := classify.HasCredentialLabel(before) || (hasClientSecret && clientIDName.MatchString(before))
+			if !isLabel || (startsLine(before) && hasWords(text[s+n:])) {
 				continue
 			}
 			labelled[v] = true

@@ -55,6 +55,10 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"the honeycomb token expired in trace " + hex32,
 		"honeycomb token rotated. Deploy " + hex32 + " is live",
 		"honeycomb session_key=" + hex32,
+		"honeycomb s3_key=" + hex32,
+		"honeycomb trace " + hex32 + "\nAPI_KEY=" + hex32 + "f07a",
+		"honeycomb trace " + hex32 + "\nAPI_KEY=f07a" + hex32,
+		"INSTAMOJO_CLIENT_ID=" + mix32 + "Jk4Ls8Mn",
 		"honeycomb cachekey=" + hex32,
 		"honeycomb token_hash: " + hex32,
 		"secrets/honeycomb/" + hex32,
@@ -114,6 +118,9 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"env:\n- name: HONEYCOMB_KEY\n  value: " + hex32,
 		"honeycomb_token1 = '" + hex32 + "'",
 		"box_token=" + mix32,
+		"api_keys: {honeycomb: " + hex32 + "}",
+		"api_keys: {grafana: from-env, honeycomb: " + hex32 + "}",
+		"INSTAMOJO_CLIENT_ID=" + mix32 + "Jk4Ls8Mn\nINSTAMOJO_CLIENT_SECRET=" + strings.Repeat(mix32, 4),
 		"curl https://api.box.com -H 'Authorization: Bearer " + mix32 + "'",
 		"curl https://api.honeycomb.io/1/auth -H 'X-Honeycomb-Team: " + hex32 + "'",
 		"docker login acme.box.com -u ci -p " + mix32,
@@ -210,6 +217,7 @@ func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
 		"everhour 4fd1-b7a0-9c3e52-86d1f0-a7b3c49e",
 		"everhour 4011-7700-903052-861010-17334948",
 		"ayrshare WUQE768P-OQPR9EKP-YKE9V9D6-LQDJD7KQ",
+		"ayrshare WUQE768P-OQPRXEKP-YKEWVMDG-LQDJD7KQ",
 		"ubidots BBFF-" + letters34[:30],
 		"Endpoint=https://acme.azconfig.io;Id=" + mix32[:20] + ";Secret=" + mix32 + letters34[:10] + "=",
 		"endorlabs endr+" + letters34[:16] + " endr+" + letters34[16:32],
@@ -272,7 +280,7 @@ func TestWeakDatabasePasswordOnARemoteHostIsReported(t *testing.T) {
 // Dummy database passwords, in the words the false-positive reviews held.
 func TestDummyLoginPasswordsAreNotReported(t *testing.T) {
 	withGeneric := vendorScanner(t, true)
-	for _, pw := range []string{"unused", "not-a-real-password", "fake-pw", "insecure-dev", "localdev", "test1234", "none", "app", "app_password", "my-secret-pw", "app123"} {
+	for _, pw := range []string{"unused", "not-a-real-password", "not-real", "fake-pw", "insecure-dev", "localdev", "test1234", "none", "app", "app_password", "my-secret-pw", "app123"} {
 		for _, host := range []string{"localhost", "127.0.0.1", "[::1]", "[0:0:0:0:0:0:0:1]", "db", "host.docker.internal", "db.example.com"} {
 			for _, scheme := range []string{"postgres", "mongodb"} {
 				doc := scheme + "://app:" + pw + "@" + host + ":5432/app"
@@ -292,6 +300,7 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"postgres://app:test1234@prod-db.acme.io:5432/app",
 		"postgres://app:app@prod-db:5432/app",
 		"postgres://svc:harbor-mock-lime-42@db.acme.io:5432/app",
+		"mysql://app:not-really-Harbor42@prod-db.acme.io:3306/app",
 		"postgres://app:app@db.corp.local:5432/app",
 		"mongodb://app:test1234@[::1]:27017," + strings.Repeat("db.example.com,", 20) + "prod-db.acme.io:27017/app",
 		"DATABASE_URLS=postgres://app:test1234@localhost:5432,postgres://app:test1234@prod-db.acme.io:5432",

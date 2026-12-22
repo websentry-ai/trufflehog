@@ -940,14 +940,14 @@ func IsPlaceholderPassword(v string) bool {
 	return placeholderPasswords[lower] || SaysPlaceholder(lower)
 }
 
+// placeholderPhrase ends at a word, so "not-really-9Kq2" is still a real password.
+var placeholderPhrase = regexp.MustCompile(`your[_-]|(?:change[_-]me|do[_-]not[_-]use|not[_-](?:a[_-])?real)(?:[^a-z]|$)`)
+
 // SaysPlaceholder matches a password that says it is not a real one.
 func SaysPlaceholder(v string) bool {
 	lower := strings.ToLower(v)
-	for _, m := range []string{"your_", "your-", "change-me", "change_me", "do-not-use", "do_not_use",
-		"not-a-real", "not_a_real", "not-real", "not_real"} {
-		if strings.Contains(lower, m) {
-			return true
-		}
+	if placeholderPhrase.MatchString(lower) {
+		return true
 	}
 	// Single-word markers count only as a whole word, so a real password that
 	// happens to contain one ("Xexample9Kq2") is still reported.

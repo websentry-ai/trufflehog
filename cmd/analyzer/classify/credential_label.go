@@ -15,6 +15,8 @@ var (
 	stringPrefix = regexp.MustCompile(`(?:(?:^|[\s(=\[,])[bfruBFRU]["']|[=:"'\s][A-Za-z0-9]{1,12}-)$`)
 	// quotedKey is a JSON or dict key right before the value: `"team": "`.
 	quotedKey = regexp.MustCompile(`["']\\*\s*:[\s\\"'\[(]*$`)
+	// inlineEntry is an entry of a YAML map on one line: "{honeycomb: ", "{a: b, honeycomb: ".
+	inlineEntry = regexp.MustCompile(`\{(?:[^{}]*,)?\s*[\w.-]+:\s+["']?$`)
 	// assigned is a name set to the value with "=": `DEPLOY_REF="`.
 	assigned = regexp.MustCompile(`[^:=]==?>?[\s\\"'\[({]*$`)
 	// curlUser is the login slot of curl, where a key is the user or its password:
@@ -135,7 +137,7 @@ func HasCredentialLabel(before string) bool {
 	}
 	joined := strings.TrimRight(before, " \t") == "" || strings.ContainsAny(lastRune(before), "=:(,>[|\n→–—\"'")
 	// A name set directly to the value speaks for it; earlier ones do not.
-	named := quotedKey.MatchString(before) || assigned.MatchString(before)
+	named := quotedKey.MatchString(before) || assigned.MatchString(before) || inlineEntry.MatchString(before)
 	linked, distance := false, 0
 	for i := len(tokens) - 1; i >= 0; i-- {
 		token := tokens[i]
@@ -318,7 +320,7 @@ func labelWords(name string) []string {
 	var words []string
 	for _, part := range strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		for _, w := range splitCamel(part) {
-			if w = strings.ToLower(w); strings.TrimRight(w, "0123456789") != "" && !identifierWords[w] {
+			if w = strings.ToLower(w); strings.TrimRight(w, "0123456789") != "" && !identifierWords[w] && !keyKinds[w] {
 				w = strings.TrimRight(w, "0123456789")
 			}
 			words = append(words, w)
