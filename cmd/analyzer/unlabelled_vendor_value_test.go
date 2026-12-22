@@ -1,16 +1,36 @@
 package main
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 const (
-	hex32 = "9c1f04be72d35a68e0b47f19c62da385"
-	hex40 = "4fd1b7a09c3e5286d1f0a7b3c49e6825d07fb13a"
-	mix32 = "aB3xKp9Qm2Lr7TzWqDvNcEd1Ff5Gg6Hh"
+	hex32     = "9c1f04be72d35a68e0b47f19c62da385"
+	hex40     = "4fd1b7a09c3e5286d1f0a7b3c49e6825d07fb13a"
+	letters34 = "RkTmQzXvBnLpWsYcHdJfGauEoKiRtYpLkM"
+	mix32     = "aB3xKp9Qm2Lr7TzWqDvNcEd1Ff5Gg6Hh"
 )
+
+// vendorScanner leaves the entropy detector off, as production does, so that it cannot
+// stand in for a vendor detector whose finding was dropped.
+func vendorScanner(t *testing.T, genericSecrets bool) *scanner {
+	t.Helper()
+	cfg := defaultScannerConfig()
+	cfg.genericSecretsEnabled = genericSecrets
+	cfg.entropyProximityEnabled = false
+	cfg.vendorMode = suppressionEnforce
+	s, err := buildScanner(cfg)
+	require.NoError(t, err)
+	return s
+}
+
+func scanVendors(t *testing.T, doc string) []analyzeResult {
+	t.Helper()
+	return vendorScanner(t, false).scan(context.Background(), []byte(doc), 0.75)
+}
 
 // A vendor's name near a hash, commit or id is not a credential: many detectors ask
 // for nothing more than the name and a run of the right length.
@@ -24,9 +44,23 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"parseur\n\ncommit " + hex40 + "\nAuthor: Jo",
 		"dropbox file id " + mix32,
 		"pkg/detectors/mockaroo/mockaroo.go | 4 +-",
+		"honeycomb team=" + hex32,
+		"HONEYCOMB_TOKEN=abc DEPLOY_REF=" + hex32 + " honeycomb",
+		"HONEYCOMB_API_KEY=$KEY\nGIT_SHA=" + hex32,
+		`{"token":"***","team":"` + hex32 + `","svc":"honeycomb"}`,
+		"the honeycomb token expired in trace " + hex32,
+		"honeycomb token rotated. Deploy " + hex32 + " is live",
+		"honeycomb session_key=" + hex32,
+		"honeycomb token_hash: " + hex32,
+		"secrets/honeycomb/" + hex32,
+		"honeycomb primary key " + hex32,
+		"why is this honeycomb run the key " + hex32,
+		"mkdir -p honeycomb/" + hex32,
+		"honeycomb dedup key " + hex32,
+		"idempotency-key: " + hex32 + " honeycomb",
 		"zipbooks: password rotation notes\nCo-authored-by: Jo Doe <jo.doe@acme.io>",
 	} {
-		require.Empty(t, scanProd(t, doc), doc)
+		require.Empty(t, scanVendors(t, doc), doc)
 	}
 }
 
@@ -42,22 +76,108 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"honeycomb_token1 = '" + hex32 + "'",
 		"box_token=" + mix32,
 		"curl https://api.box.com -H 'Authorization: Bearer " + mix32 + "'",
+		"curl https://api.honeycomb.io/1/auth -H 'X-Honeycomb-Team: " + hex32 + "'",
+		"docker login acme.box.com -u ci -p " + mix32,
+		"**Honeycomb API key:** `" + hex32 + "`",
+		"Honeycomb API key (prod): " + hex32,
+		"honeycomb API key → " + hex32,
+		"honeycomb key - " + hex32,
+		`const honeycombKey = process.env.HONEYCOMB_KEY || "` + hex32 + `"`,
+		`OTEL_EXPORTER_OTLP_HEADERS="x-honeycomb-team=` + hex32 + `"`,
+		`headers.set("X-Honeycomb-Team", "` + hex32 + `")`,
+		"use this honeycomb key " + hex32,
+		"HONEYCOMB_API_KEY_US1=" + hex32,
+		"HONEYCOMB_APIKEY_BACKUP=" + hex32,
+		`HONEYCOMB_API_KEY="${HONEYCOMB_API_KEY:-` + hex32 + `}"`,
+		"honeycomb_api_key: str = \"" + hex32 + "\"",
+		"HONEYCOMB_SESSION_TOKEN=" + hex32,
+		"HONEYCOMB_PROJECT_API_KEY=" + hex32,
+		"aws ssm put-parameter --name /prod/HONEYCOMB_API_KEY --type SecureString --value " + hex32,
+		`{"name":"HONEYCOMB_API_KEY","type":"PLAINTEXT","value":"` + hex32 + `"}`,
+		`<meta-data android:name="com.honeycomb.API_KEY" android:value="` + hex32 + `"/>`,
+		"I set the honeycomb api key to " + hex32,
+		"honeycomb api keys: " + hex32,
+		"variable \"honeycomb_api_key\" {\n  default = \"" + hex32 + "\"\n}",
+		"honeycomb_api_keys:\n  - " + hex32,
+		"<key>HoneycombApiKey</key>\n<string>" + hex32 + "</string>",
+		"| Honeycomb API key | `" + hex32 + "` |",
+		"zipbooks login: jo.doe@acme.io\nzipbooks password: Harbor42Lamp",
 	} {
-		require.NotEmpty(t, scanProd(t, doc), doc)
+		require.NotEmpty(t, scanVendors(t, doc), doc)
 	}
+}
+
+// A key whose detector asks for its own format needs no label.
+func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
+	for _, doc := range []string{
+		"nightfall NF-" + mix32,
+		"besttime pri_" + hex32,
+		"clickup: pk_1234567_9QX4M7K2T8Z5W3R6Y1B0N4V7C2D8F5G3",
+		"photoroom sandbox_sk_pr_acme_" + hex40,
+		"s.4kQ9xZr7Lm2Vt8Wn3Bp6Yc1D https://vault-acme.hashicorp.cloud:8200",
+		"scrapfly scp-live-" + hex32,
+		"use mine for the download: hf_" + letters34,
+	} {
+		require.NotEmpty(t, scanVendors(t, doc), doc)
+	}
+}
+
+// A vendor's name beside another key must not take that key down with it. Detectors
+// run in no fixed order, so the scan repeats.
+func TestVendorWordMatchDoesNotHideARealKey(t *testing.T) {
+	doc := "BROWSERSTACK_USERNAME=jodoe\nAWS_ACCESS_KEY_ID=" + testAWSID + "\nAWS_SECRET_ACCESS_KEY=" + testAWSSecret
+	for range 30 {
+		found := map[string]bool{}
+		for _, r := range scanVendors(t, doc) {
+			found[doc[r.Start:r.End]] = true
+		}
+		require.True(t, found[testAWSID], found)
+	}
+}
+
+// One account id pairs with every token near it, in no fixed order, so the label of
+// any of them counts.
+func TestLabelOnAnyPairedTokenCounts(t *testing.T) {
+	doc := "twilio sid AC" + hex32 + "\nauth_token=" + hex32[16:] + hex32[:16] + "\nrequest " + hex40[:32]
+	for range 20 {
+		require.NotEmpty(t, scanVendors(t, doc))
+	}
+	merged := dedupeIdentical([]analyzeResult{
+		{EntityType: "Twilio", End: 9, parts: []string{"a"}},
+		{EntityType: "Twilio", End: 9, parts: []string{"b"}},
+	})
+	require.Len(t, merged, 1)
+	require.Equal(t, []string{"a", "b"}, merged[0].parts)
 }
 
 // Dummy database passwords, in the words the false-positive reviews held.
 func TestDummyLoginPasswordsAreNotReported(t *testing.T) {
-	for _, pw := range []string{"unused", "not-a-real-password", "fake-pw", "localdev", "test1234", "insecure-dev", "app"} {
-		for _, doc := range []string{
-			"DATABASE_URL=postgres://app:" + pw + "@localhost:5432/app",
-			"mongodb://app:" + pw + "@db.acme.io:27017/app",
-		} {
-			require.Empty(t, scanProd(t, doc), doc)
+	withGeneric := vendorScanner(t, true)
+	for _, pw := range []string{"unused", "not-a-real-password", "fake-pw", "insecure-dev", "localdev", "test1234", "app"} {
+		for _, host := range []string{"localhost", "127.0.0.1", "db", "host.docker.internal", "db.example.com"} {
+			for _, scheme := range []string{"postgres", "mongodb"} {
+				doc := scheme + "://app:" + pw + "@" + host + ":5432/app"
+				require.Empty(t, scanVendors(t, doc), doc)
+				require.Empty(t, withGeneric.scan(context.Background(), []byte(doc), 0.45), doc)
+			}
 		}
 	}
-	for _, pw := range []string{"Xunused9Kq2Lm", "testK7qRvZ2p", "app9"} {
-		require.NotEmpty(t, scanProd(t, "postgres://app:"+pw+"@db.acme.io:5432/app"), pw)
+}
+
+// A weak password is still a real one on a real server, also when a local login in
+// the same text uses it.
+func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
+	for _, doc := range []string{
+		"postgres://app:app@prod-db.acme.io:5432/app",
+		"postgres://app:test1234@prod-db.acme.io:5432/app",
+		"postgres://app:app@prod-db:5432/app",
+		"postgres://svc:harbor-mock-lime-42@db.acme.io:5432/app",
+		"postgres://app:app@db.corp.local:5432/app",
+		"mongodb://app:localdev@prod-db.acme.io:27017/app",
+		"postgres://harbor:harbor@localhost/app and ssh://deploy:harbor@git.acme.io/app",
+		"postgres://app:Xunused9Kq2Lm@localhost:5432/app",
+		"postgres://app:testK7qRvZ2p@localhost:5432/app",
+	} {
+		require.NotEmpty(t, scanVendors(t, doc), doc)
 	}
 }

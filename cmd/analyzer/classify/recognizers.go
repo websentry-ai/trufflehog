@@ -3,6 +3,7 @@ package classify
 import (
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -827,8 +828,8 @@ func isLowerWordSeg(s string) bool {
 }
 
 // IsPlaceholderURI matches URIs whose userinfo is a well-known dummy pair
-// (user:pass@host) or holds a placeholder password. It keys ONLY on the userinfo —
-// never the host — so real credentials on a local/example host are not suppressed.
+// (user:pass@host) or holds a placeholder password, on any host. A weak password
+// that a real server could have (app:app@, test1234) is a dummy only on a local host.
 func IsPlaceholderURI(v string) bool {
 	i := strings.Index(v, "://")
 	if i < 0 {
@@ -843,13 +844,45 @@ func IsPlaceholderURI(v string) bool {
 		return true
 	}
 	user, pw, ok := strings.Cut(rest[:at], ":")
-	return ok && (IsPlaceholderPassword(pw) || IsUserNamePassword(user, pw))
+	return ok && (IsPlaceholderPassword(pw) || IsLocalDummyLogin(user, pw, rest[at+1:]))
 }
 
-// IsUserNamePassword matches the local-database habit of repeating a plain-word
-// user name as the password (app:app@).
-func IsUserNamePassword(user, pw string) bool {
-	return pw != "" && pw == user && strings.Trim(pw, "abcdefghijklmnopqrstuvwxyz") == ""
+// IsLocalDummyLogin matches the throwaway logins of a development database: the
+// user name repeated (app:app@localhost), or a password made of a word like "test1234"
+// or "fake". afterAt is the text after the "@".
+func IsLocalDummyLogin(user, pw, afterAt string) bool {
+	word := strings.TrimRight(strings.ToLower(pw), "0123456789")
+	return isLocalHost(afterAt) && (pw == user || localDummyPasswords[word] || placeholderPasswords[word] ||
+		slices.ContainsFunc(strings.FieldsFunc(word, isWordBreak), func(w string) bool { return localDummyWords[w] }))
+}
+
+func isWordBreak(r rune) bool { return r == '-' || r == '_' || r == '.' }
+
+var (
+	localDummyPasswords = map[string]bool{
+		"foo": true, "bar": true, "baz": true, "foobar": true, "dev": true, "local": true, "localdev": true,
+		"testpass": true, "testpassword": true, "devpass": true, "devpassword": true, "mypassword": true, "mysecretpassword": true,
+	}
+	localDummyWords = map[string]bool{
+		"fake": true, "mock": true, "unused": true, "ignored": true, "invalid": true, "insecure": true, "notreal": true,
+	}
+	// This machine, or the name a compose file gives its container.
+	localHosts = map[string]bool{
+		"localhost": true, "0.0.0.0": true, "host.docker.internal": true, "db": true, "database": true, "postgres": true,
+		"postgresql": true, "pg": true, "mysql": true, "mariadb": true, "mongo": true, "mongodb": true, "redis": true,
+		"rabbitmq": true, "host": true,
+	}
+)
+
+// Domains reserved for examples, where no real server can be.
+var exampleDomain = regexp.MustCompile(`(?:^|\.)(?:example\.(?:com|org|net)|example|test|invalid|localhost)$`)
+
+func isLocalHost(afterAt string) bool {
+	host := strings.ToLower(afterAt)
+	if i := strings.IndexAny(host, ":/?#,; \t\r\n\"'`<>)\\"); i >= 0 {
+		host = host[:i]
+	}
+	return localHosts[host] || strings.HasPrefix(host, "127.") || exampleDomain.MatchString(host)
 }
 
 var placeholderUserinfo = map[string]bool{
@@ -881,8 +914,7 @@ func IsPlaceholderBasicAuth(v string) bool {
 // IsPlaceholderURI it keys only on the credential, never the host.
 func IsPlaceholderPassword(v string) bool {
 	lower := strings.ToLower(v)
-	// "test123" and "password1" are the same dummies with a counter.
-	if placeholderPasswords[lower] || placeholderPasswords[strings.TrimRight(lower, "0123456789")] {
+	if placeholderPasswords[lower] {
 		return true
 	}
 	for _, m := range []string{"your_", "your-", "change-me", "change_me", "do-not-use", "do_not_use",
@@ -904,7 +936,6 @@ func IsPlaceholderPassword(v string) bool {
 var placeholderWords = map[string]bool{
 	"example": true, "redacted": true, "placeholder": true, "dummy": true, "sample": true, "changeme": true,
 	"replace": true, "yourkey": true, "yourtoken": true, "yourpassword": true, "xxxx": true,
-	"fake": true, "mock": true, "unused": true, "ignored": true, "invalid": true, "insecure": true, "notreal": true,
 }
 
 // The password halves of placeholderUserinfo, plus the defaults of local brokers,
@@ -914,8 +945,6 @@ var placeholderPasswords = map[string]bool{
 	"admin": true, "root": true, "guest": true, "changeme": true,
 	"postgres": true, "mysql": true, "anonymous": true, "tiger": true, "default": true, "test": true,
 	"ignore": true, "none": true, "null": true, "nil": true, "undefined": true, "empty": true, "todo": true,
-	"foo": true, "bar": true, "baz": true, "foobar": true, "dev": true, "local": true, "localdev": true,
-	"testpass": true, "testpassword": true, "devpass": true, "devpassword": true, "mypassword": true, "mysecretpassword": true,
 }
 
 // IsAtlassianNoise matches only non-credential shapes for the Atlassian/JiraToken

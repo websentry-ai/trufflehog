@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"slices"
 	"strings"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
+	"github.com/trufflesecurity/trufflehog/v3/pkg/detectors"
 	regexp "github.com/wasilibs/go-re2"
 )
 
@@ -125,13 +128,13 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	// A login's password is a credential by its position, so the context rules
 	// below, written for tokens in free text, don't apply; only its own rule does.
-	if f.EntityType == customdetectors.URLLoginCredentialName {
-		if rule := vendorStructuralRules[f.EntityType]; rule.match(f.raw) || repeatsUserName(data, f.raw) {
-			return true, rule.reason
+	if isLoginPassword(f.EntityType) {
+		if classify.IsPlaceholderPassword(f.raw) || f.localDummy {
+			return true, reasonVendorStructuralNoise
 		}
 		return false, ""
 	}
-	if accountEmailVendors[f.EntityType] || classify.IsPlaceholderURI(f.raw) {
+	if (accountEmailVendors[f.EntityType] && !assignedPassword.Match(data)) || classify.IsPlaceholderURI(f.raw) {
 		return true, reasonVendorStructuralNoise
 	}
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
@@ -171,7 +174,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 		(!rule.vetoable || (contextSuppressed(data, f.raw, alwaysBenignAt) && !credentialSuffixLabeled(data, f.raw))) {
 		return true, rule.reason
 	}
-	if f.vendorWordOnly && !hasDistinctiveKeyPrefix(f.raw) && !anyPartLabelled(data, f) {
+	if f.vendorWordOnly && !f.labelled {
 		return true, reasonVendorUnlabelled
 	}
 	return false, ""
@@ -182,54 +185,134 @@ const credentialLabelWindow = 64
 // idLikeToken is the shape that hashes, commit ids and document ids share with real
 // keys: a bare run, no longer than ids get unless it is all hex. A URL, a key block
 // or a long mixed run (an Azure account key) is not one.
-var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,63}|[0-9a-fA-F]+)$`)
+var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,48}|[0-9a-fA-F]+)$`)
 
-// accountEmailVendors report a login pair by its email address, which is not a secret,
-// when the "password" is any word near the vendor's name.
-var accountEmailVendors = map[string]bool{"Mrticktock": true, "Onedesk": true, "ZipBooks": true}
+// accountEmailVendors report a login pair by its email address and take any word near
+// the vendor's name for the password, so they need a password assigned in the text.
+var (
+	accountEmailVendors = map[string]bool{"Mrticktock": true, "Onedesk": true, "ZipBooks": true}
+	assignedPassword    = regexp.MustCompile(`(?i)(?:password|passwd|pwd|pass)["'\\]*\s*[:=]\s*["'\\]*[^\s"'\\]{6,}`)
+)
 
-// repeatsUserName reports whether a login repeats a plain-word user name as its
-// password ("://app:app@").
-func repeatsUserName(data []byte, pw string) bool {
-	return classify.IsUserNamePassword(pw, pw) && bytes.Contains(data, []byte("://"+pw+":"+pw+"@"))
+// isLoginPassword reports whether a detector reports the password of a URL login.
+func isLoginPassword(entity string) bool {
+	return entity == customdetectors.URLLoginCredentialName || entity == customdetectors.DBConnectionURIName
 }
 
-// isVendorWordOnly reports whether raw is an id-like run that its detector's keywords
-// say nothing about. A detector for a prefixed key lists the prefix ("ghp_", "AKIA")
-// as its keyword; one for an unprefixed key can only list the vendor's name
-// ("honeycomb"), so any hash or id within 40 characters of it matches. A value that
-// holds the name but no digit is a file or package name ("mockaroo.go").
-func isVendorWordOnly(keywords []string, raw string) bool {
-	if !idLikeToken.MatchString(raw) {
-		return false
+// loginSlot is the user, password and host of a URL login.
+var loginSlot = regexp.MustCompile(`://([^:/@\s]*):([^@\s]+)@([^\s@]{0,253})`)
+
+// markLocalDummies sets localDummy on each login password that the text uses only in
+// throwaway logins on a local host ("://app:app@localhost").
+func markLocalDummies(data []byte, findings []analyzeResult) {
+	if !slices.ContainsFunc(findings, func(f analyzeResult) bool { return isLoginPassword(f.EntityType) }) {
+		return
 	}
-	lower := strings.ToLower(raw)
-	for _, k := range keywords {
-		if strings.Contains(lower, strings.ToLower(k)) {
-			return !strings.ContainsAny(raw, "0123456789")
+	dummy := map[string]bool{}
+	for _, m := range loginSlot.FindAllStringSubmatch(string(data), -1) {
+		only, seen := dummy[m[2]]
+		dummy[m[2]] = (only || !seen) && classify.IsLocalDummyLogin(m[1], m[2], m[3])
+	}
+	for i, f := range findings {
+		findings[i].localDummy = isLoginPassword(f.EntityType) && dummy[f.raw]
+	}
+}
+
+// scramble replaces each letter and digit with the next one of its kind, so a value
+// keeps its length, punctuation and character set (hex stays hex) but loses any
+// letters its detector asks for ("NF-", "sk_live_").
+func scramble(raw string) string {
+	next := func(r, from, to rune) rune {
+		if r == to {
+			return from
 		}
+		return r + 1
 	}
-	return true
+	return strings.Map(func(r rune) rune {
+		for _, c := range [][2]rune{{'0', '9'}, {'a', 'f'}, {'g', 'z'}, {'A', 'F'}, {'G', 'Z'}} {
+			if c[0] <= r && r <= c[1] {
+				return next(r, c[0], c[1])
+			}
+		}
+		return r
+	}, raw)
 }
 
-// anyPartLabelled reports whether some occurrence of the value, or of another part
-// of the same credential (a client id next to its client_secret), follows a label
-// naming it a credential.
-func anyPartLabelled(data []byte, f analyzeResult) bool {
-	for i, part := range append([]string{f.raw}, f.parts...) {
-		if !bytes.Contains(data, []byte(part)) {
-			if i == 0 {
-				return true // decoded or rebuilt by its detector, so there is no label to read
-			}
+// vendorWordOnly returns the id-like values among found that their detector accepts
+// only for the vendor's name beside them: it takes a scrambled value in the same
+// place just as well, so any hash or id there would match. A key with a format of
+// its own does not survive the scrambling.
+func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, found []detectors.Result) map[string]bool {
+	candidates := map[string]string{}
+	var swaps []string
+	for _, res := range found {
+		raw := string(res.Raw)
+		if _, seen := candidates[raw]; seen || !idLikeToken.MatchString(raw) || !bytes.Contains(data, res.Raw) {
 			continue
 		}
-		if part != "" && !allOccurrences(data, part, func(d []byte, s int) bool {
-			return !classify.HasCredentialLabel(string(d[max(s-credentialLabelWindow, 0):s]))
-		}) {
-			return true
+		candidates[raw] = scramble(raw)
+		swaps = append(swaps, raw, candidates[raw])
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	again, err := d.FromData(ctx, false, []byte(strings.NewReplacer(swaps...).Replace(string(data))))
+	if err != nil {
+		return nil
+	}
+	accepted := map[string]bool{}
+	for _, res := range again {
+		accepted[string(res.Raw)] = true
+	}
+	only := map[string]bool{}
+	for raw, s := range candidates {
+		// Scrambling "mockaroo.go" loses the keyword itself, but a name is no key.
+		only[raw] = accepted[s] || (!strings.ContainsAny(raw, "0123456789") && holdsKeyword(d, raw))
+	}
+	return only
+}
+
+func holdsKeyword(d detectors.Detector, raw string) bool {
+	return slices.ContainsFunc(d.Keywords(), func(k string) bool {
+		// A key's own prefix ("hf_") is not a vendor's name.
+		return !strings.HasSuffix(k, "_") && strings.Contains(strings.ToLower(raw), strings.ToLower(k))
+	})
+}
+
+// markLabelled sets labelled on each vendor-word finding where some occurrence of its
+// value, or of another part of the same credential (a client id next to its
+// client_secret), follows a label naming it a credential. One pass over the text
+// serves every finding, because a log can hold thousands of ids.
+func markLabelled(data []byte, findings []analyzeResult) {
+	seen, labelled := map[string]bool{}, map[string]bool{}
+	lengths := map[int]bool{}
+	for _, f := range findings {
+		if !f.vendorWordOnly {
+			continue
+		}
+		for _, part := range slices.Concat(f.parts, []string{f.raw}) {
+			if part != "" {
+				seen[part], lengths[len(part)] = false, true
+			}
 		}
 	}
-	return false
+	text := string(data)
+	for n := range lengths {
+		for s := 0; s+n <= len(text); s++ {
+			v := text[s : s+n]
+			if _, wanted := seen[v]; !wanted || labelled[v] {
+				continue
+			}
+			seen[v] = true
+			labelled[v] = classify.HasCredentialLabel(text[max(s-credentialLabelWindow, 0):s])
+		}
+	}
+	for i, f := range findings {
+		// A value that is not in the text was decoded or rebuilt by its detector, so
+		// there is no label to read.
+		findings[i].labelled = f.vendorWordOnly && (!seen[f.raw] || labelled[f.raw] ||
+			slices.ContainsFunc(f.parts, func(p string) bool { return labelled[p] }))
+	}
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a

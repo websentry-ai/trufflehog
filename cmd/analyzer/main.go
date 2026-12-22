@@ -78,6 +78,8 @@ type analyzeResult struct {
 	// vendorWordOnly: the detector keyed on a vendor's name near the value, and
 	// nothing in the value itself says it is that vendor's credential.
 	vendorWordOnly bool
+	labelled       bool // a vendorWordOnly value that the text names as a credential
+	localDummy     bool // a login password used only for throwaway local logins
 	// parts are the other values of a credential made of several, such as a client secret.
 	parts []string
 }
@@ -292,7 +294,10 @@ func (s *scanner) scanText(ctx context.Context, data []byte, threshold float64) 
 	// logins are placed after suppression, so a vendor match dropped as noise
 	// cannot take a login down with it.
 	var logins, others []analyzeResult
-	for _, r := range dedupeIdentical(all) {
+	all = dedupeIdentical(all)
+	markLabelled(data, all)
+	markLocalDummies(data, all)
+	for _, r := range all {
 		if r.EntityType == customdetectors.URLLoginCredentialName {
 			logins = append(logins, r)
 		} else {
@@ -590,14 +595,17 @@ func dedupeIdentical(in []analyzeResult) []analyzeResult {
 		entity     string
 		start, end int
 	}
-	seen := make(map[key]struct{}, len(in))
+	seen := make(map[key]int, len(in))
 	out := make([]analyzeResult, 0, len(in))
 	for _, r := range in {
 		k := key{r.EntityType, r.Start, r.End}
-		if _, dup := seen[k]; dup {
+		if i, dup := seen[k]; dup {
+			// One account id pairs with every token near it; keep them all, or the
+			// label check reads whichever pair came first.
+			out[i].parts = append(out[i].parts, r.parts...)
 			continue
 		}
-		seen[k] = struct{}{}
+		seen[k] = len(out)
 		out = append(out, r)
 	}
 	return out
@@ -616,6 +624,7 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 			log.Printf("scan detector_error req=%s detector=%s bytes=%d err=%v", reqID, match.Key.Type().String(), len(data), err)
 			continue
 		}
+		wordOnly := vendorWordOnly(ctx, match, data, found)
 		for _, res := range found {
 			score := unverifiedScore
 			entity := res.DetectorType.String()
@@ -660,7 +669,7 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 				Metadata:   exposedMetadata(res.ExtraData),
 				raw:        string(res.Raw),
 
-				vendorWordOnly: isVendorWordOnly(match.Keywords(), string(res.Raw)),
+				vendorWordOnly: wordOnly[string(res.Raw)],
 				parts:          slices.Collect(maps.Values(res.SecretParts)),
 			})
 			out = append(out, secretPartResults(runes, entity, res, score, runeBase)...)
@@ -682,6 +691,11 @@ func dedupeOverlapping(in []analyzeResult) []analyzeResult {
 		}
 		if ra, rb := entityRank(a.EntityType), entityRank(b.EntityType); ra != rb {
 			return ra < rb
+		}
+		// Suppression drops an unlabelled vendor-word match, so it must not take a
+		// real finding on the same text down with it.
+		if ua, ub := a.vendorWordOnly && !a.labelled, b.vendorWordOnly && !b.labelled; ua != ub {
+			return ub
 		}
 		if wa, wb := a.End-a.Start, b.End-b.Start; wa != wb {
 			return wa > wb
