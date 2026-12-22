@@ -65,6 +65,8 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		`{"honeycomb": [], "nextPageToken": "` + hex32 + `"}`,
 		"honeycomb X-XSRF-TOKEN: " + hex32,
 		"honeycomb auth " + hex32,
+		"docker pull https://registry.acme.io/honeycomb/" + hex32 + "@sha256:" + hex32 + hex32,
+		"honeycomb trace " + hex32[:22] + ", full id " + hex32,
 		"honeycomb cachekey=" + hex32,
 		"honeycomb token_hash: " + hex32,
 		"secrets/honeycomb/" + hex32,
@@ -132,6 +134,10 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"HONEYCOMB_KEY: str | None = \"" + hex32 + "\"",
 		"pusher.Pusher(\n  app_id='1234567',\n  key='" + hex40[:20] + "',\n  secret='" + hex40[20:] + "',\n)",
 		"api_keys: {honeycomb: " + hex32 + "}",
+		`{"honeycomb_api_keys": ["env", "vault", "` + hex32 + `"]}`,
+		"HONEYCOMB_API_KEY_PRIMARY=" + hex32,
+		"HONEYCOMB_API_KEY_BUILD=" + hex32,
+		"# freshdesk tickets\ncurl https://" + mix32[:20] + ":X@acme.freshdesk.com/api/v2/tickets",
 		"api_keys: {grafana: from-env, honeycomb: " + hex32 + "}",
 		"INSTAMOJO_CLIENT_ID=" + mix32 + "Jk4Ls8Mn\nINSTAMOJO_CLIENT_SECRET=" + strings.Repeat(mix32, 4),
 		"curl https://api.box.com -H 'Authorization: Bearer " + mix32 + "'",
@@ -242,7 +248,7 @@ func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
 // The detector pairs the client id with every value of the right length, in no fixed
 // order, and only one of them is its secret.
 func TestClientIDIsReportedWithItsSecret(t *testing.T) {
-	doc := "GITHUB_CLIENT_ID=" + hex40[:20] + "\nGITHUB_SHA=" + strings.Repeat("a1", 20) + "\nGITHUB_CLIENT_SECRET=" + hex40
+	doc := "GITHUB_CLIENT_ID=" + hex40[:20] + "\nGITHUB_SHA=" + strings.Repeat("a1", 20) + "\nGITHUB_APP_CLIENT_SECRET=" + hex40
 	for range 20 {
 		require.NotEmpty(t, scanVendors(t, doc))
 	}
@@ -314,6 +320,8 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"postgres://app:app@prod-db:5432/app",
 		"postgres://svc:harbor-mock-lime-42@db.acme.io:5432/app",
 		"mysql://app:not-really-Harbor42@prod-db.acme.io:3306/app",
+		"mysql://app:blueknot-real42@prod-db.acme.io:3306/app",
+		"postgres://app:test1234@localhost:5432/app?sslmode=require&hostaddr=10.2.0.7",
 		"postgres://app:app@db.corp.local:5432/app",
 		"mongodb://app:test1234@[::1]:27017," + strings.Repeat("db.example.com,", 20) + "prod-db.acme.io:27017/app",
 		"DATABASE_URLS=postgres://app:test1234@localhost:5432,postgres://app:test1234@prod-db.acme.io:5432",

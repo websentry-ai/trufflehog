@@ -24,6 +24,8 @@ var (
 	curlUser = regexp.MustCompile(`\bcurl\s(?:(?:[^\n]|\\\n)*\s)?(?:-u|--user)[\s=]*["']?(?:[^\s:"']+:)?$`)
 	// purpose says what a key is for: "the api key for my project: ", "the key for honeycomb is ".
 	purpose = regexp.MustCompile(`(?i)\sfor (?:(?:the|this|my|our|your) )?[\w -]{1,30}(?::| is)\s*$`)
+	// earlierEntries stand between a list's name and one of its values: `"api_keys": ["env", "`.
+	earlierEntries = regexp.MustCompile(`\[(?:\s*(?:"[^"\]]*"|'[^'\]]*')\s*,)+\s*["']?$`)
 	// optional is the empty half of a type: `key: str | None = "`.
 	optional = regexp.MustCompile(`\s*\|\s*(?:None|null|undefined)\b`)
 	// inPath is a value that ends a path: "GET /api/keys/".
@@ -85,6 +87,7 @@ var (
 	// These are ordinary words too, so "the key ABC" names nothing.
 	weakWords = wordSet("key auth pass")
 	ages      = wordSet("new old current")
+	whichKey  = wordSet("primary build")
 	articles  = wordSet("the a an this that each every same whose which with")
 	// Words between a name and its value: `"value": `, `--body `, `: string =`, "should be".
 	linkWords = wordSet(`name type value values default body string str text plaintext secure securestring parameter literal from data
@@ -132,7 +135,7 @@ func HasCredentialLabel(before string) bool {
 	if m := purpose.FindString(before); !slices.ContainsFunc(labelWords(m), func(w string) bool { return credentialWords[singular(w)] }) {
 		before = purpose.ReplaceAllString(before, ":")
 	}
-	before = optional.ReplaceAllString(before, "")
+	before = optional.ReplaceAllString(earlierEntries.ReplaceAllString(before, "["), "")
 	line, above := lastLine(before)
 	tokens := labelToken.FindAllString(line, -1)
 	// A line that only links ("  default = ", "  - ") continues the one above it.
@@ -308,6 +311,10 @@ func kindOf(token, previous string, joined bool) nameKind {
 // "API_KEY_1" name a token and a key.
 func cutSuffix(words []string) []string {
 	for i := len(words) - 1; i >= 0; i-- {
+		// "API_KEY_PRIMARY" and "API_KEY_BUILD" are keys, unlike "PRIMARY_KEY" and "KEY_ID".
+		if i > 0 && whichKey[words[i]] && credentialWords[singular(words[i-1])] {
+			continue
+		}
 		if _, fused := cutFusedLabel(words[i]); fused || credentialWords[singular(words[i])] || identifierWords[words[i]] {
 			return words[:i+1]
 		}

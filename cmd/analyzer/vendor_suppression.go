@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -219,8 +220,11 @@ func isLoginPassword(entity string) bool {
 	return entity == customdetectors.URLLoginCredentialName || entity == customdetectors.DBConnectionURIName
 }
 
-// loginSlot is the user, password and host of a URL login.
-var loginSlot = regexp.MustCompile(`//([^:/@\s]*):([^@\s"'/]+)@([^\s@/?#"'<>\\]*)`)
+// loginSlot is the user, password, host and options of a URL login.
+var loginSlot = regexp.MustCompile(`//([^:/@\s]*):([^@\s"'/]+)@([^\s@/?#"'<>\\]*)(?:(?:/[^\s@/?#"'<>\\,]+)?/?(\?[^\s@"'<>\\]*))?`)
+
+// loginStart is the start of a URL's login: "https://", "https://x-token:".
+var loginStart = regexp.MustCompile(`//(?:[^\s/@:]*:)?$`)
 
 // markLocalDummies sets localDummy on each login password that the text uses only in
 // throwaway logins on a local host ("://app:app@localhost").
@@ -231,7 +235,7 @@ func markLocalDummies(data []byte, findings []analyzeResult) {
 	dummy := map[string]bool{}
 	for _, m := range loginSlot.FindAllStringSubmatch(string(data), -1) {
 		only, seen := dummy[m[2]]
-		dummy[m[2]] = (only || !seen) && classify.IsLocalDummyLogin(m[1], m[2], m[3])
+		dummy[m[2]] = (only || !seen) && classify.IsLocalDummyLogin(m[1], m[2], m[3]+m[4])
 	}
 	for i, f := range findings {
 		findings[i].localDummy = isLoginPassword(f.EntityType) && dummy[f.raw]
@@ -273,6 +277,9 @@ func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, foun
 			continue
 		}
 		candidates[raw] = scramble(raw)
+	}
+	// The longest first: a log can hold a trace id and the start of it.
+	for _, raw := range slices.SortedFunc(maps.Keys(candidates), func(a, b string) int { return len(b) - len(a) }) {
 		swaps = append(swaps, raw, candidates[raw])
 	}
 	if len(candidates) == 0 {
@@ -346,7 +353,8 @@ func markLabelled(data []byte, findings []analyzeResult) {
 				continue
 			}
 			before := text[max(s-credentialLabelWindow, 0):s]
-			isLabel := classify.HasCredentialLabel(before)
+			// "https://<key>:X@acme.freshdesk.com" logs in with the key.
+			isLabel := classify.HasCredentialLabel(before) || (loginStart.MatchString(before) && inUserinfoAt(data, s, n))
 			if id := clientIDName.FindStringSubmatch(before); id != nil && len(hasClientSecret) > 0 {
 				isLabel = isLabel || hasClientSecret[id[1]]
 			}

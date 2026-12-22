@@ -857,7 +857,8 @@ func IsDummyLogin(v string) bool {
 // or "fake". afterAt is the text after the "@".
 func IsLocalDummyLogin(user, pw, afterAt string) bool {
 	word := strings.TrimRight(strings.ToLower(pw), "0123456789")
-	return isLocalHost(afterAt) && (strings.EqualFold(pw, user) || strings.EqualFold(word, user) || localWords.MatchString(word) || localDummyPasswords[word] || placeholderPasswords[word] ||
+	// "?hostaddr=10.2.0.7" is where a PostgreSQL URL really goes.
+	return isLocalHost(afterAt) && !strings.Contains(afterAt, "host=") && !strings.Contains(afterAt, "hostaddr=") && (strings.EqualFold(pw, user) || strings.EqualFold(word, user) || localWords.MatchString(word) || localDummyPasswords[word] || placeholderPasswords[word] ||
 		// "R7mQ-mock-K9vT2z" is random, not words.
 		(!strings.ContainsAny(word, "0123456789") && slices.ContainsFunc(strings.FieldsFunc(word, isWordBreak), func(w string) bool { return localDummyWords[w] })))
 }
@@ -940,8 +941,8 @@ func IsPlaceholderPassword(v string) bool {
 	return placeholderPasswords[lower] || SaysPlaceholder(lower)
 }
 
-// placeholderPhrase ends at a word, so "not-really-9Kq2" is still a real password.
-var placeholderPhrase = regexp.MustCompile(`your[_-]|(?:change[_-]me|do[_-]not[_-]use|not[_-](?:a[_-])?real)(?:[^a-z]|$)`)
+// placeholderPhrase is made of whole words, so "not-really-9Kq2" and "blueknot-real42" are still real passwords.
+var placeholderPhrase = regexp.MustCompile(`your[_-]|(?:^|[^a-z])(?:change[_-]me|do[_-]not[_-]use|not[_-](?:a[_-])?real)(?:[^a-z]|$)`)
 
 // SaysPlaceholder matches a password that says it is not a real one.
 func SaysPlaceholder(v string) bool {
