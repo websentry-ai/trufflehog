@@ -886,6 +886,9 @@ func isLocalHost(afterAt string) bool {
 		hosts = hosts[:i]
 	}
 	for _, host := range strings.Split(strings.TrimRight(hosts, ","), ",") {
+		if strings.HasPrefix(host, "[::1]") {
+			continue
+		}
 		host, _, _ = strings.Cut(host, ":")
 		if !localHosts[host] && !strings.HasPrefix(host, "127.") && !exampleDomain.MatchString(host) {
 			return false

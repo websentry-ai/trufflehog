@@ -170,7 +170,7 @@ func TestUnlabelledMatchDoesNotHideALogin(t *testing.T) {
 func TestDummyLoginPasswordsAreNotReported(t *testing.T) {
 	withGeneric := vendorScanner(t, true)
 	for _, pw := range []string{"unused", "not-a-real-password", "fake-pw", "insecure-dev", "localdev", "test1234", "app"} {
-		for _, host := range []string{"localhost", "127.0.0.1", "db", "host.docker.internal", "db.example.com"} {
+		for _, host := range []string{"localhost", "127.0.0.1", "[::1]", "db", "host.docker.internal", "db.example.com"} {
 			for _, scheme := range []string{"postgres", "mongodb"} {
 				doc := scheme + "://app:" + pw + "@" + host + ":5432/app"
 				require.Empty(t, scanVendors(t, doc), doc)
