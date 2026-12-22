@@ -82,6 +82,7 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"image: ghcr.io/acme/honeycomb-auth:" + hex32,
 		"if token:\n    honeycomb = \"" + hex32 + "\"",
 		"fastly surrogate-key: " + mix32,
+		"{\n  \"api_keys\": {\n    \"grafana\": \"from-env\"\n  },\n  \"honeycomb\": \"" + hex32 + "\"",
 	} {
 		assert.Empty(t, scanVendors(t, doc), doc)
 	}
@@ -155,6 +156,9 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"honeycomb api keys:\nstaging: from-env\nprod: " + hex32,
 		"curl https://api.box.com/2.0/users \\\n  -u jo.doe@acme.io:" + mix32,
 		"HONEYCOMB_SERVICE_TOKEN=" + hex32,
+		"HONEYCOMB_SERVICE_KEY=" + hex32,
+		"For the cache service, honeycomb api key: " + hex32,
+		`{"cache":{"ttl":60},"honeycomb":{"key":"` + hex32 + `"}}`,
 		"honeycomb pw: " + hex32,
 		"GITHUB_CLIENT_ID=" + hex40[:20] + "\nGITHUB_CLIENT_SECRET=" + hex40,
 		"# box\ncurl -s -u jo.doe@acme.io:" + mix32 + " https://api.box.com",
@@ -178,6 +182,15 @@ func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
 		"endorlabs endr+" + letters34[:16] + " endr+" + letters34[16:32],
 	} {
 		assert.NotEmpty(t, scanVendors(t, doc), doc)
+	}
+}
+
+// The detector pairs the client id with every value of the right length, in no fixed
+// order, and only one of them is its secret.
+func TestClientIDIsReportedWithItsSecret(t *testing.T) {
+	doc := "GITHUB_CLIENT_ID=" + hex40[:20] + "\nGITHUB_SHA=" + strings.Repeat("a1", 20) + "\nGITHUB_CLIENT_SECRET=" + hex40
+	for range 20 {
+		require.NotEmpty(t, scanVendors(t, doc))
 	}
 }
 
@@ -221,7 +234,7 @@ func TestWeakDatabasePasswordOnARemoteHostIsReported(t *testing.T) {
 // Dummy database passwords, in the words the false-positive reviews held.
 func TestDummyLoginPasswordsAreNotReported(t *testing.T) {
 	withGeneric := vendorScanner(t, true)
-	for _, pw := range []string{"unused", "not-a-real-password", "fake-pw", "insecure-dev", "localdev", "test1234", "app"} {
+	for _, pw := range []string{"unused", "not-a-real-password", "fake-pw", "insecure-dev", "localdev", "test1234", "none", "app"} {
 		for _, host := range []string{"localhost", "127.0.0.1", "[::1]", "db", "host.docker.internal", "db.example.com"} {
 			for _, scheme := range []string{"postgres", "mongodb"} {
 				doc := scheme + "://app:" + pw + "@" + host + ":5432/app"
@@ -251,6 +264,8 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"postgres://harbor:harbor@localhost/app and ssh://deploy:harbor@git.acme.io/app",
 		"postgres://app:Xunused9Kq2Lm@localhost:5432/app",
 		"postgres://app:testK7qRvZ2p@localhost:5432/app",
+		"mysql://app:none@prod-db.acme.io:3306/app",
+		"mysql://app:test1234@127.db.acme.io:3306/app",
 	} {
 		assert.NotEmpty(t, scanVendors(t, doc), doc)
 	}

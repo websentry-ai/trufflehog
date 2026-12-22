@@ -24,6 +24,8 @@ var (
 	purpose = regexp.MustCompile(`(?i)\sfor (?:(?:the|this|my|our|your) )?[\w -]{1,30}(?::| is)\s*$`)
 	// pinned is a path right before the version it is pinned to: "uses: docker/login-action@".
 	pinned = regexp.MustCompile(`(?:^|[\s"'=])[\w.-]+/[\w./-]+[:@]$`)
+	// cacheEntry is a key that names a cache entry: "cache miss, key=", "Cache restored from key: ".
+	cacheEntry = regexp.MustCompile(`(?i)\bcached?\b[\w ]{0,20}[ ,:]+key[\s"'=:]*$`)
 	// codeBlock is a line that opens a block of code, not a list: "if token:".
 	codeBlock = regexp.MustCompile(`^\s*(?:if|elif|else|for|while|with|def|class|case|try|except)\b`)
 
@@ -48,10 +50,10 @@ var (
 		commit revision rev ref branch build run job trace span request session page cursor index row map count max min
 		file image version dedup dedupe cache idempotency public publishable primary foreign partition sort object lookup
 		issue ticket next continuation encoded csrf name type
-		owner tenant alias prefix bucket service dataset surrogate purge restore restored redis folder`)
+		owner tenant alias prefix bucket dataset surrogate purge restore restored redis folder`)
 	// Of those, the ones that say nothing about a token or a secret, which can belong
 	// to a session or a build ("HONEYCOMB_SESSION_TOKEN").
-	scopeWords = wordSet("session object issue ticket page build run job image service")
+	scopeWords = wordSet("session object issue ticket page build run job image")
 	// These are ordinary words too, so "the key ABC" names nothing.
 	weakWords = wordSet("key auth pass")
 	articles  = wordSet("the a an this that each every same whose which with")
@@ -87,7 +89,7 @@ func HasCredentialLabel(before string) bool {
 	if curlUser.MatchString(before) {
 		return true
 	}
-	if pinned.MatchString(before) {
+	if pinned.MatchString(before) || cacheEntry.MatchString(before) {
 		return false
 	}
 	before = purpose.ReplaceAllString(before, ":")
@@ -116,10 +118,6 @@ func HasCredentialLabel(before string) bool {
 		}
 		if token == "-p" || (token == "p" && strings.Contains(line, " -p")) {
 			return slices.ContainsFunc(tokens, func(t string) bool { return strings.EqualFold(t, "login") })
-		}
-		// "cache miss, key=" names a cache entry.
-		if strings.EqualFold(token, "key") && strings.Contains(strings.ToLower(line), "cache") {
-			return false
 		}
 		if joined && vendorKeyHeaders[strings.ToLower(token)] {
 			return true
@@ -168,8 +166,9 @@ func listHeading(line, above string) string {
 		if section, ok := strings.CutSuffix(strings.TrimSpace(l), "]"); ok && strings.HasPrefix(section, "[") {
 			return section[1:] + ":"
 		}
-		opens := strings.HasSuffix(l, ":") || (strings.HasSuffix(l, "=") && l != lines[i])
-		if l != "" && (indent(l) < indent(line) || (opens && indent(l) == indent(line))) {
+		isMap := l != strings.TrimRight(lines[i], " \t\r")
+		opens := strings.HasSuffix(l, ":") || (strings.HasSuffix(l, "=") && isMap)
+		if l != "" && (indent(l) < indent(line) || (opens && !isMap && indent(l) == indent(line))) {
 			if opens {
 				return l
 			}

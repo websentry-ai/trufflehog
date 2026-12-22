@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,10 +79,10 @@ type analyzeResult struct {
 	// vendorWordOnly: the detector keyed on a vendor's name near the value, and
 	// nothing in the value itself says it is that vendor's credential.
 	vendorWordOnly bool
-	labelled       bool              // a vendorWordOnly value that the text names as a credential
-	yields         bool              // an unlabelled vendorWordOnly value, which loses every overlap
-	parts          map[string]string // the values that the detector pairs, such as a client id and its secret
-	localDummy     bool              // a login password used only for throwaway local logins
+	labelled       bool     // a vendorWordOnly value that the text names as a credential
+	yields         bool     // an unlabelled vendorWordOnly value, which loses every overlap
+	parts          []string // the values that the detector pairs, such as a client id and its secret
+	localDummy     bool     // a login password used only for throwaway local logins
 }
 
 type scanner struct {
@@ -596,14 +598,16 @@ func dedupeIdentical(in []analyzeResult) []analyzeResult {
 		entity     string
 		start, end int
 	}
-	seen := make(map[key]struct{}, len(in))
+	seen := make(map[key]int, len(in))
 	out := make([]analyzeResult, 0, len(in))
 	for _, r := range in {
 		k := key{r.EntityType, r.Start, r.End}
-		if _, dup := seen[k]; dup {
+		if i, dup := seen[k]; dup {
+			// One client id can come paired with several values, only one its secret.
+			out[i].parts = append(out[i].parts, r.parts...)
 			continue
 		}
-		seen[k] = struct{}{}
+		seen[k] = len(out)
 		out = append(out, r)
 	}
 	return out
@@ -671,7 +675,7 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 				raw:        string(res.Raw),
 
 				vendorWordOnly: wordOnly[string(res.Raw)],
-				parts:          res.SecretParts,
+				parts:          slices.Collect(maps.Values(res.SecretParts)),
 			})
 			out = append(out, secretPartResults(runes, entity, res, score, runeBase)...)
 		}

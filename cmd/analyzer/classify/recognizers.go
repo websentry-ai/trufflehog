@@ -863,6 +863,7 @@ var (
 	localDummyPasswords = map[string]bool{
 		"foo": true, "bar": true, "baz": true, "foobar": true, "dev": true, "local": true, "localdev": true,
 		"testpass": true, "testpassword": true, "devpass": true, "devpassword": true, "mypassword": true, "mysecretpassword": true,
+		"ignore": true, "none": true, "null": true, "nil": true, "undefined": true, "empty": true, "todo": true,
 	}
 	localDummyWords = map[string]bool{
 		"fake": true, "mock": true, "unused": true, "ignored": true, "invalid": true, "insecure": true, "notreal": true,
@@ -874,6 +875,8 @@ var (
 		"rabbitmq": true, "host": true,
 	}
 )
+
+var loopback = regexp.MustCompile(`^127(?:\.\d{1,3}){3}$`)
 
 // Domains reserved for examples, where no real server can be.
 var exampleDomain = regexp.MustCompile(`(?:^|\.)(?:example\.(?:com|org|net)|example|test|invalid|localhost)$`)
@@ -890,7 +893,7 @@ func isLocalHost(afterAt string) bool {
 			continue
 		}
 		host, _, _ = strings.Cut(host, ":")
-		if !localHosts[host] && !strings.HasPrefix(host, "127.") && !exampleDomain.MatchString(host) {
+		if !localHosts[host] && !loopback.MatchString(host) && !exampleDomain.MatchString(host) {
 			return false
 		}
 	}
@@ -959,7 +962,6 @@ var placeholderPasswords = map[string]bool{
 	"pass": true, "password": true, "passwd": true, "secret": true, "pass123": true,
 	"admin": true, "root": true, "guest": true, "changeme": true,
 	"postgres": true, "mysql": true, "anonymous": true, "tiger": true, "default": true, "test": true,
-	"ignore": true, "none": true, "null": true, "nil": true, "undefined": true, "empty": true, "todo": true,
 }
 
 // IsAtlassianNoise matches only non-credential shapes for the Atlassian/JiraToken
