@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"strings"
+
+	regexp "github.com/wasilibs/go-re2"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 )
@@ -9,29 +12,65 @@ import (
 const (
 	reasonVendorKeywordFragment = "vendor_keyword_fragment"
 	keywordLookbehind           = 64
+	maxWordRunLen               = 32
+	fragmentScanBudgetBytes     = 64 << 20
 )
 
-func keywordOnlyInsideWords(data []byte, raw string, keywords []string) bool {
-	if len(keywords) == 0 || hasDistinctiveKeyPrefix(raw) || containsKeyword(raw, keywords) {
+const secretLabelTail = `(?:\d*\b|[A-Z])`
+
+var secretLabelWord = regexp.MustCompile(
+	`(?:^|[^A-Za-z])(?i:tokens?|key|secret|pwd|pass(?:word|wd|phrase|code)?|auth|creds?|credentials?|authorization|psk|pat)` + secretLabelTail +
+		`|[a-z](?:Tokens?|Key|Secret|Pwd|Pass(?:word|wd|phrase|code)?|Auth|Creds?|Credentials?|Authorization)` + secretLabelTail)
+
+var quotedName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_\-]*$`)
+
+const (
+	assignmentPadding   = " \t\r\n\"'`\\([{|>-"
+	stringPrefixes      = "bfruBFRU"
+	assignmentOperators = "=:>"
+	rowSeparators       = "|,;\t"
+	valueQuotes         = " \"'`"
+	fullwidthColon      = "："
+	headingRule         = "==="
+)
+
+func (d *documentFacts) keywordOnlyInsideWords(raw string, keywords []string) bool {
+	if len(keywords) == 0 || d.labelledOuter || hasDistinctiveKeyPrefix(raw) || containsKeyword(raw, keywords) {
 		return false
 	}
+	memo := raw + "\x00" + strings.Join(keywords, "\x00")
+	decided, seen := d.fragmentOnly[memo]
+	if !seen {
+		decided = !d.hasWholeKeyword(keywords) && d.spendScan() && d.everyUseIsAFragment(raw, keywords)
+		if d.fragmentOnly == nil {
+			d.fragmentOnly = map[string]bool{}
+		}
+		d.fragmentOnly[memo] = decided
+	}
+	return decided
+}
+
+func (d *documentFacts) spendScan() bool {
+	d.scannedBytes += len(d.data)
+	return d.scannedBytes <= fragmentScanBudgetBytes
+}
+
+func (d *documentFacts) everyUseIsAFragment(raw string, keywords []string) bool {
 	rb := []byte(raw)
 	fragmentOnly := false
-	for off := 0; off+len(rb) <= len(data); {
-		i := bytes.Index(data[off:], rb)
+	for off := 0; off+len(rb) <= len(d.data); {
+		i := bytes.Index(d.data[off:], rb)
 		if i < 0 {
 			break
 		}
 		pos := off + i
 		off = pos + 1
-		before := data[max(0, pos-keywordLookbehind):pos]
-		label := string(before[max(0, len(before)-credentialContextWindow):])
-		if classify.IsCredentialContext(labelSeparatorsToSpace(label)) ||
-			classify.IsCredentialAssignment(label) {
+		before := d.data[max(0, pos-credentialContextWindow):pos]
+		if hasSecretLabel(before) || isAssigned(before) || inUserinfoAt(d.data, pos, len(raw)) {
 			return false
 		}
-		fragments, whole := keywordUses(before, keywords)
-		if whole > 0 || keywordEndsOwningKey(before, keywords) {
+		fragments, evidence := d.keywordUsesBefore(pos, keywords)
+		if evidence > 0 {
 			return false
 		}
 		fragmentOnly = fragmentOnly || fragments > 0
@@ -39,37 +78,120 @@ func keywordOnlyInsideWords(data []byte, raw string, keywords []string) bool {
 	return fragmentOnly
 }
 
-func keywordEndsOwningKey(before []byte, keywords []string) bool {
-	key := bytes.TrimRight(before, " \t\"'`")
-	assigned := bytes.TrimRight(key, ":=>")
-	if len(assigned) == len(key) {
-		return false
-	}
-	name := asciiLower(bytes.TrimRight(assigned, " \t\"'`"))
+func (d *documentFacts) keywordUsesBefore(pos int, keywords []string) (fragments, evidence int) {
+	lower := d.lowered()
+	from := max(0, pos-keywordLookbehind)
 	for _, kw := range keywords {
-		if kw != "" && bytes.HasSuffix(name, asciiLower([]byte(kw))) {
-			return true
+		k := asciiLower([]byte(kw))
+		for off := from; len(k) > 0 && off < pos; {
+			i := bytes.Index(lower[off:pos], k)
+			if i < 0 {
+				break
+			}
+			at := off + i
+			off = at + 1
+			if isInsideDictionaryWord(d.data, lower, at, len(k)) && !assignsTowards(d.data[at+len(k):pos]) {
+				fragments++
+			} else {
+				evidence++
+			}
 		}
 	}
-	return false
+	return fragments, evidence
+}
+
+func isInsideDictionaryWord(text, lower []byte, at, size int) bool {
+	if startsWord(text, at) {
+		return false
+	}
+	begin, end := at, at+size
+	for begin > 0 && end-begin <= maxWordRunLen && isASCIILetter(text[begin-1]) {
+		begin--
+	}
+	for end < len(text) && end-begin <= maxWordRunLen && isASCIILetter(text[end]) {
+		end++
+	}
+	return end-begin <= maxWordRunLen && classify.IsDictionaryWord(string(lower[begin:end]))
+}
+
+func hasSecretLabel(before []byte) bool {
+	label := string(before)
+	spaced := labelSeparatorsToSpace(label)
+	return classify.IsCredentialContext(spaced) || classify.IsCredentialAssignment(label) ||
+		secretLabelWord.MatchString(spaced) || secretLabelWord.MatchString(label)
+}
+
+func isAssigned(before []byte) bool {
+	flag := bytes.TrimRight(before, valueQuotes)
+	if bytes.HasSuffix(flag, []byte(" -u")) || bytes.HasSuffix(flag, []byte("--user")) {
+		return true
+	}
+	owner := bytes.TrimRight(before, assignmentPadding)
+	if n := len(owner); n > 1 && strings.IndexByte(stringPrefixes, owner[n-1]) >= 0 && !isASCIILetter(owner[n-2]) {
+		owner = bytes.TrimRight(owner[:n-1], assignmentPadding)
+	}
+	n := len(owner)
+	if n == 0 {
+		return false
+	}
+	if owner[n-1] == '=' {
+		return !bytes.HasSuffix(owner, []byte(headingRule))
+	}
+	if owner[n-1] == ',' {
+		return followsQuotedName(owner[:n-1])
+	}
+	if owner[n-1] != ':' || n < 2 {
+		return false
+	}
+	key := bytes.TrimRight(owner[:n-1], " \t")
+	return !isBlank(owner[n-2]) || (len(key) > 0 && isQuote(key[len(key)-1]))
+}
+
+func followsQuotedName(before []byte) bool {
+	n := len(before)
+	if n < 2 || !isQuote(before[n-1]) {
+		return false
+	}
+	open := bytes.LastIndexByte(before[:n-1], before[n-1])
+	return open >= 0 && quotedName.Match(before[open+1:n-1])
+}
+
+func assignsTowards(between []byte) bool {
+	lines := bytes.Split(between, []byte("\n"))
+	if len(lines) <= 3 && (bytes.ContainsAny(lines[0], assignmentOperators) || bytes.Contains(lines[0], []byte(fullwidthColon))) {
+		return true
+	}
+	cells := bytes.Trim(between, valueQuotes)
+	return len(lines) == 1 && len(cells) > 0 && cells[0] == cells[len(cells)-1] &&
+		strings.IndexByte(rowSeparators, cells[0]) >= 0
+}
+
+func isQuote(c byte) bool { return c == '"' || c == '\'' }
+
+func isBlank(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+
+func (d *documentFacts) lowered() []byte {
+	if d.lower == nil {
+		d.lower = asciiLower(d.data)
+	}
+	return d.lower
 }
 
 func (d *documentFacts) hasWholeKeyword(keywords []string) bool {
-	if d.lower == nil {
-		d.lower = asciiLower(d.data)
+	if d.wholeKeyword == nil {
 		d.wholeKeyword = map[string]bool{}
 	}
 	for _, kw := range keywords {
 		whole, seen := d.wholeKeyword[kw]
 		if !seen {
-			whole = hasWholeUse(d.data, d.lower, asciiLower([]byte(kw)))
+			whole = hasWholeUse(d.data, d.lowered(), asciiLower([]byte(kw)))
 			d.wholeKeyword[kw] = whole
 		}
 		if whole {
 			return true
 		}
 	}
-	return false
+	return d.outer != nil && d.outer.hasWholeKeyword(keywords)
 }
 
 func hasWholeUse(text, lower, keyword []byte) bool {
@@ -94,27 +216,6 @@ func containsKeyword(raw string, keywords []string) bool {
 		}
 	}
 	return false
-}
-
-func keywordUses(before []byte, keywords []string) (fragments, whole int) {
-	lower := asciiLower(before)
-	for _, kw := range keywords {
-		k := asciiLower([]byte(kw))
-		for off := 0; len(k) > 0; {
-			i := bytes.Index(lower[off:], k)
-			if i < 0 {
-				break
-			}
-			start := off + i
-			off = start + 1
-			if startsWord(before, start) {
-				whole++
-			} else {
-				fragments++
-			}
-		}
-	}
-	return fragments, whole
 }
 
 func asciiLower(text []byte) []byte {

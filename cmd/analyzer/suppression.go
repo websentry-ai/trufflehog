@@ -519,8 +519,12 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
-	logins := &documentFacts{data: data}
-	for _, f := range in {
+	logins := factsFor(ctx, data)
+	for i, f := range in {
+		if ctx.Err() != nil {
+			kept = append(kept, in[i:]...)
+			break
+		}
 		suppress, reason, mode := s.decideAny(f, shapes, data, logins)
 		if !suppress {
 			kept = append(kept, f)
@@ -550,7 +554,7 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte,
 			return true, reason, s.vendorMode
 		}
 	}
-	if s.vendorMode != suppressionOff && f.EntityType == customdetectors.DBConnectionURIName && isLocalPlaceholderLoginURL(f.raw) {
+	if s.vendorMode != suppressionOff && f.EntityType == customdetectors.DBConnectionURIName && logins.isLocalPlaceholderLoginURL(f.raw) {
 		return true, reasonVendorStructuralLocalLogin, s.vendorMode
 	}
 	if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) {

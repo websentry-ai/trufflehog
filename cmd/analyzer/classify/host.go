@@ -2,13 +2,18 @@ package classify
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 )
 
+const localhostName = "localhost"
+
 var reservedHostSuffixes = []string{
-	"localhost", "test", "invalid", "example",
+	localhostName, "test", "invalid", "example",
 	"example.com", "example.net", "example.org",
 }
+
+var reservedHostNames = []string{localhostName, "example.com", "example.net", "example.org"}
 
 func IsNonRoutableHost(host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
@@ -16,9 +21,9 @@ func IsNonRoutableHost(host string) bool {
 		return addr.IsLoopback() || addr.IsUnspecified()
 	}
 	for _, suffix := range reservedHostSuffixes {
-		if host == suffix || strings.HasSuffix(host, "."+suffix) {
+		if strings.HasSuffix(host, "."+suffix) {
 			return true
 		}
 	}
-	return false
+	return slices.Contains(reservedHostNames, host)
 }

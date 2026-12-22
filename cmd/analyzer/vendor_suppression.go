@@ -136,13 +136,13 @@ func decideVendorSuppressionWith(f analyzeResult, data []byte, logins *documentF
 		}
 		return false, ""
 	}
-	if isLocalPlaceholderLoginURL(f.raw) {
+	if logins.isLocalPlaceholderLoginURL(f.raw) {
 		return true, reasonVendorStructuralLocalLogin
 	}
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
 		return true, reasonVendorStructuralDigest
 	}
-	if keywordOnlyInsideWords(data, f.raw, f.keywords) && !logins.hasWholeKeyword(f.keywords) {
+	if logins.keywordOnlyInsideWords(f.raw, f.keywords) && !logins.overlapsAnotherDetector(f) {
 		return true, reasonVendorKeywordFragment
 	}
 	if suppress, reason := decideURLAndUUID(f, data); suppress {

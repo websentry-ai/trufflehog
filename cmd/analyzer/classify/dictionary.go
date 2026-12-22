@@ -4,7 +4,6 @@ import (
 	_ "embed"
 	"strings"
 	"sync"
-	"unicode"
 
 	"github.com/blevesearch/vellum"
 )
@@ -64,16 +63,6 @@ func IsNaturalWordsOr(v string, known map[string]bool) bool {
 		anchored = anchored || len(seg) >= minAnchorWordLen
 	}
 	return anchored
-}
-
-func IsWordSegments(v string) bool {
-	segments := strings.FieldsFunc(v, func(r rune) bool { return !unicode.IsLetter(r) })
-	for _, seg := range segments {
-		if !IsDictionaryWord(seg) {
-			return false
-		}
-	}
-	return len(segments) > 0
 }
 
 func IsWordSeparator(r rune) bool { return r == '-' || r == '_' || r == '.' }
