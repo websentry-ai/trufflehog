@@ -42,8 +42,11 @@ var (
 	// cacheStep and bareKey find the key of a CI cache: "- restore_cache:\n    key: ".
 	cacheStep = regexp.MustCompile(`(?i)(?:actions/cache|(?:restore|save)_cache)[^\n]*\n(?:[^\n]*\n){0,6}[^\n]*$`)
 	bareKey   = regexp.MustCompile(`(?i)(?:^|\n)\s*(?:keys?|restore-keys):[^\n]*(?:\n\s*-[^\n]*)*$`)
+	// mapEntry is one entry of a collection, named on the same line: `API_KEYS["honeycomb"] = "`,
+	// "config.apiKeys.honeycomb = ".
+	mapEntry = regexp.MustCompile(`(?i)(?:key|token|secret|password|credential)s?(\[["'][\w.-]+["']\]|\.[\w-]+)\s*=\s*["']?$`)
 	// otherField is an entry of a credential map that holds no credential: "created_by: ".
-	otherField = regexp.MustCompile(`(?i)(?:^|[\s"'{,_-])(?:team|user|account|realm|audience|aud|org|arn|zone|app|by)["']?\s*[:=]+[\s"']*$`)
+	otherField = regexp.MustCompile(`(?i)(?:^|[\s"'{,_-])(?:team|user|account|realm|issuer|iss|audience|aud|org|arn|zone|app|by)["']?\s*[:=]+[\s"']*$`)
 	// authMap holds settings of a login, such as its issuer, as often as a credential.
 	authMap = regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:auth|login)["']?\s*[:=]*$`)
 	// loginFlag is the password of "docker login -p ".
@@ -136,6 +139,12 @@ func HasCredentialLabel(before string) bool {
 		before = purpose.ReplaceAllString(before, ":")
 	}
 	before = optional.ReplaceAllString(earlierEntries.ReplaceAllString(before, "["), "")
+	if m := mapEntry.FindStringSubmatchIndex(before); m != nil {
+		entry := before[m[2]:m[3]]
+		if kindOf(strings.Trim(entry, `."'[]`), "", true) == plainName && !otherField.MatchString(" "+strings.Trim(entry, `."'[]`)+"=") {
+			before = before[:m[2]] + before[m[3]:]
+		}
+	}
 	line, above := lastLine(before)
 	tokens := labelToken.FindAllString(line, -1)
 	// A line that only links ("  default = ", "  - ") continues the one above it.
@@ -270,6 +279,7 @@ func kindOf(token, previous string, joined bool) nameKind {
 	if strings.HasPrefix(token, "checksum/") {
 		return identifierName
 	}
+	joined = joined || strings.HasPrefix(token, "--") // "--auth "
 	// "process.env.API_KEY" is named by its last part.
 	words := labelWords(token[strings.LastIndexAny(token, "./")+1:])
 	if len(words) == 0 {

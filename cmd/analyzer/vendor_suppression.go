@@ -314,8 +314,8 @@ var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret\w*[\s"':=]*$`
 // clientIDName and clientSecretValue find an OAuth pair whose detector reports the id alone
 // (Instamojo). Both names start the same: INSTAMOJO_CLIENT_ID, INSTAMOJO_CLIENT_SECRET.
 var (
-	clientIDName      = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*id[\s"':=]*$`)
-	clientSecretValue = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*secret[\s"':=]+[a-z0-9_-]{16}`)
+	clientIDName      = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*id(?:_(?:prod|live|test|stag|dev)[a-z]*)?[\s"':=]*$`)
+	clientSecretValue = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*secret(?:_(?:prod|live|test|stag|dev)[a-z]*)?[\s"':=]+[a-z0-9_-]{16}`)
 )
 
 // markLabelled sets labelled on each vendor-word finding where some occurrence of its

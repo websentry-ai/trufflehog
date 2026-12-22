@@ -80,7 +80,7 @@ type analyzeResult struct {
 	// nothing in the value itself says it is that vendor's credential.
 	vendorWordOnly bool
 	labelled       bool     // a vendorWordOnly value that the text names as a credential
-	yields         bool     // an unlabelled vendorWordOnly value, which loses every overlap
+	yields         bool     // noise by itself (an unlabelled vendorWordOnly value, a dummy login), which loses every overlap
 	keywords       []string // the detector's search words
 	parts          []string // the values that the detector pairs, such as a client id and its secret
 	localDummy     bool     // a login password used only for throwaway local logins
@@ -301,7 +301,7 @@ func (s *scanner) scanText(ctx context.Context, data []byte, threshold float64) 
 	markLocalDummies(data, all)
 	for _, r := range all {
 		// Shadow mode only logs, so there it must not change which finding wins.
-		r.yields = s.vendorMode == suppressionEnforce && ((r.vendorWordOnly && !r.labelled) || accountEmailVendors[r.EntityType])
+		r.yields = s.vendorMode == suppressionEnforce && ((r.vendorWordOnly && !r.labelled) || accountEmailVendors[r.EntityType] || classify.IsDummyLogin(r.raw))
 		if r.EntityType == customdetectors.URLLoginCredentialName {
 			logins = append(logins, r)
 		} else {

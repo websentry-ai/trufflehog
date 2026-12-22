@@ -65,6 +65,9 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		`{"honeycomb": [], "nextPageToken": "` + hex32 + `"}`,
 		"honeycomb X-XSRF-TOKEN: " + hex32,
 		"honeycomb auth " + hex32,
+		"honeycomb token.issuer=" + hex32 + " x",
+		`CACHE_KEYS["honeycomb"] = "` + hex32 + `"`,
+		`api_keys["honeycomb"].id = "` + hex32 + `"`,
 		"docker pull https://registry.acme.io/honeycomb/" + hex32 + "@sha256:" + hex32 + hex32,
 		"honeycomb trace " + hex32[:22] + ", full id " + hex32,
 		"honeycomb cachekey=" + hex32,
@@ -137,6 +140,12 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		`{"honeycomb_api_keys": ["env", "vault", "` + hex32 + `"]}`,
 		"HONEYCOMB_API_KEY_PRIMARY=" + hex32,
 		"HONEYCOMB_API_KEY_BUILD=" + hex32,
+		`API_KEYS["honeycomb"] = "` + hex32 + `"`,
+		`config.apiKeys.honeycomb = "` + hex32 + `"`,
+		"honeycomb.apiKey.prod=" + hex32,
+		"honeycomb deploy --prod --auth " + hex32,
+		"honeycomb deploy --pass " + hex32,
+		"INSTAMOJO_CLIENT_ID_PROD=" + mix32 + "Jk4Ls8Mn\nINSTAMOJO_CLIENT_SECRET_PROD=" + strings.Repeat(mix32, 4),
 		"# freshdesk tickets\ncurl https://" + mix32[:20] + ":X@acme.freshdesk.com/api/v2/tickets",
 		"api_keys: {grafana: from-env, honeycomb: " + hex32 + "}",
 		"INSTAMOJO_CLIENT_ID=" + mix32 + "Jk4Ls8Mn\nINSTAMOJO_CLIENT_SECRET=" + strings.Repeat(mix32, 4),
@@ -279,6 +288,11 @@ func TestUnlabelledMatchDoesNotHideALogin(t *testing.T) {
 	found = vendorScanner(t, true).scan(context.Background(), []byte("onedesk Wq82xLp4Tz\nmysql://app:"+hex32+",Qx7rT2@prod-db.acme.io:3306/app"), 0.45)
 	require.Len(t, found, 1)
 	require.Equal(t, customdetectors.DBConnectionURIName, found[0].EntityType)
+
+	// A dummy login does not take a token in the rest of its URL down with it.
+	found = scanVendors(t, "mongodb://user:password@localhost/x?token="+testGitHub)
+	require.Len(t, found, 1)
+	require.Equal(t, "Github", found[0].EntityType)
 
 	// Shadow mode returns what off returns.
 	modes := map[suppressionMode][]analyzeResult{}
