@@ -98,8 +98,8 @@ var (
 	linkWords = wordSet(`name type value values default body string str text plaintext secure securestring parameter literal from data
 		var let const set to is be was are now should will old new current
 		sensitive enabled required true false`)
-	// Request headers that carry a vendor's key without saying so.
-	vendorKeyHeaders = wordSet("x-honeycomb-team x-jfrog-art-api x-metabase-session")
+	// Request headers and parameters that carry a vendor's key without saying so. OpenWeather's is "appid".
+	vendorKeyHeaders = wordSet("x-honeycomb-team x-jfrog-art-api x-metabase-session appid openweather_appid openweathermap_appid")
 )
 
 // maxLabelDistance is how many plain words may stand between a label and its value
@@ -234,7 +234,7 @@ func listHeading(line, above string) (heading, outer string) {
 		}
 		isMap := l != uncommented
 		opens := strings.HasSuffix(l, ":") || (strings.HasSuffix(l, "=") && isMap)
-		if l != "" && (indentOf(l) < indentOf(line) || (opens && !isMap && flat && indentOf(l) == indentOf(line))) {
+		if l != "" && (indentOf(l) < indentOf(line) || (opens && (!isMap || closed <= 0) && flat && indentOf(l) == indentOf(line))) {
 			if opens && (!isMap || closed <= 0) {
 				return l, strings.Join(lines[:i], "\n") + "\n"
 			}
