@@ -48,6 +48,8 @@ var (
 		credential credentials cred creds auth authorization bearer pat`)
 	// Names that run their words together: "ACRPWD", "storageaccountkey".
 	fusedLabelEndings = []string{"key", "token", "secret", "password", "passwd", "pwd"}
+	// Words that only end like one ("SurveyMonkey").
+	notFused = wordSet("monkey turkey donkey hockey jockey whiskey hotkey")
 	// Names of a value that is no secret: "trace_id", "cache key", "token count".
 	identifierWords = wordSet(`id ids identifier uuid guid hash hashed digest checksum fingerprint sha sha1 sha256 md5 etag
 		commit revision rev ref branch build run job trace span request session page cursor index row map count max min
@@ -152,41 +154,46 @@ func HasCredentialLabel(before string) bool {
 // headedAsCredential reports whether a "name: value" entry sits in a list or a map
 // that is named a credential ("api_keys:\n  honeycomb: ", `"api_keys": {"honeycomb": "`).
 func headedAsCredential(line, above string) bool {
-	heading := listHeading(line, above)
+	heading, outer := listHeading(line, above)
 	if i := strings.LastIndex(line, "{"); i >= 0 && !strings.Contains(line[i:], "}") {
-		heading = strings.TrimSpace(line[:i])
+		heading, outer = strings.TrimSpace(line[:i]), ""
 	}
-	return heading != "" && !codeBlock.MatchString(heading) && HasCredentialLabel(heading)
+	// The heading may be an entry of another list: "api_keys:\n  honeycomb:\n    production: ".
+	return heading != "" && !codeBlock.MatchString(heading) && HasCredentialLabel(outer+heading)
 }
 
 // listHeading is the line that a "name: value" line is listed under: the nearest one
 // above it with less indentation, or as much, that ends in ":" ("api_keys:\n  grafana: …\n
-// honeycomb: ") or opens a map ("api_keys = {"), or a "[section]".
-func listHeading(line, above string) string {
+// honeycomb: ") or opens a map ("api_keys = {"), or a "[section]". outer is the text above it.
+func listHeading(line, above string) (heading, outer string) {
 	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t-")) }
 	lines := strings.Split(above, "\n")
+	closed, below := 0, "" // maps that end between lines[i] and the line
 	for i := len(lines) - 1; i >= 0; i-- {
+		closed += strings.Count(below, "}") - strings.Count(below, "{")
+		below = lines[i]
 		uncommented := strings.TrimRight(lineComment.ReplaceAllString(lines[i], ""), " \t\r")
 		l := strings.TrimRight(uncommented, " \t{[(")
 		if section, ok := strings.CutSuffix(strings.TrimSpace(l), "]"); ok && strings.HasPrefix(section, "[") {
-			return section[1:] + ":"
+			return section[1:] + ":", ""
 		}
 		isMap := l != uncommented
 		opens := strings.HasSuffix(l, ":") || (strings.HasSuffix(l, "=") && isMap)
 		if l != "" && (indent(l) < indent(line) || (opens && !isMap && indent(l) == indent(line))) {
-			if opens {
-				return l
+			if opens && (!isMap || closed <= 0) {
+				return l, strings.Join(lines[:i], "\n") + "\n"
 			}
-			return ""
+			return "", ""
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // NameAndHeading is the line right before a value, and the line it is listed under.
 func NameAndHeading(before string) string {
 	line, above := lastLine(before)
-	return line + "\n" + listHeading(line, above)
+	heading, _ := listHeading(line, above)
+	return line + "\n" + heading
 }
 
 func lastLine(s string) (line, above string) {
@@ -262,6 +269,9 @@ func singular(word string) string {
 
 func cutFusedLabel(word string) (string, bool) {
 	for _, e := range fusedLabelEndings {
+		if notFused[word] {
+			break
+		}
 		if prefix, ok := strings.CutSuffix(word, e); ok {
 			return prefix, true
 		}

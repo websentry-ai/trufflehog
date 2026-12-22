@@ -828,25 +828,28 @@ func isLowerWordSeg(s string) bool {
 	return isPronounceableSeg(s)
 }
 
-// IsPlaceholderURI matches URIs whose userinfo is a well-known dummy pair
-// (user:pass@host) or whose password says it is a placeholder, on any host. A weak
-// password that a real server could have (app:app@, test1234) is a dummy only on a
-// local host.
+// IsPlaceholderURI matches URIs whose userinfo is a well-known dummy pair, on any host,
+// and any other dummy login.
 func IsPlaceholderURI(v string) bool {
-	i := strings.Index(v, "://")
-	if i < 0 {
+	_, rest, _ := strings.Cut(v, "://")
+	userinfo, _, ok := strings.Cut(rest, "@")
+	return ok && (placeholderUserinfo[strings.ToLower(userinfo)] || IsDummyLogin(v))
+}
+
+// IsDummyLogin matches a URL login from documentation (user:pass@host) or whose password
+// says it is a placeholder, on any host. A weak password that a real server could have
+// (root:root@, app:app@, test1234) is a dummy only on a local host.
+func IsDummyLogin(v string) bool {
+	_, rest, _ := strings.Cut(v, "://")
+	userinfo, host, ok := strings.Cut(rest, "@")
+	if !ok {
 		return false
 	}
-	rest := v[i+3:]
-	at := strings.Index(rest, "@")
-	if at < 0 {
-		return false
-	}
-	if placeholderUserinfo[strings.ToLower(rest[:at])] {
+	user, pw, ok := strings.Cut(userinfo, ":")
+	if lower := strings.ToLower(userinfo); placeholderUserinfo[lower] && (strings.HasPrefix(lower, "user") || isLocalHost(host)) {
 		return true
 	}
-	user, pw, ok := strings.Cut(rest[:at], ":")
-	return ok && (SaysPlaceholder(pw) || IsLocalDummyLogin(user, pw, rest[at+1:]))
+	return ok && (SaysPlaceholder(pw) || IsLocalDummyLogin(user, pw, host))
 }
 
 // IsLocalDummyLogin matches the throwaway logins of a development database: the
@@ -855,7 +858,8 @@ func IsPlaceholderURI(v string) bool {
 func IsLocalDummyLogin(user, pw, afterAt string) bool {
 	word := strings.TrimRight(strings.ToLower(pw), "0123456789")
 	return isLocalHost(afterAt) && (pw == user || localDummyPasswords[word] || placeholderPasswords[word] ||
-		slices.ContainsFunc(strings.FieldsFunc(word, isWordBreak), func(w string) bool { return localDummyWords[w] }))
+		// "R7mQ-mock-K9vT2z" is random, not words.
+		(!strings.ContainsAny(word, "0123456789") && slices.ContainsFunc(strings.FieldsFunc(word, isWordBreak), func(w string) bool { return localDummyWords[w] })))
 }
 
 func isWordBreak(r rune) bool { return r == '-' || r == '_' || r == '.' }

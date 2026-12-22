@@ -82,6 +82,9 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"image: ghcr.io/acme/honeycomb-auth:" + hex32,
 		"if token:\n    honeycomb = \"" + hex32 + "\"",
 		"fastly surrogate-key: " + mix32,
+		"MonkeyLearn: " + hex40,
+		"GITHUB_CLIENT_ID=" + hex40[:20] + "\nGITHUB_CLIENT_SECRET_HASH=" + hex40,
+		"{\"api_keys\": {\n    \"grafana\": \"from-env\"\n  },\n  \"honeycomb\": \"" + hex32 + "\"",
 		"bugsnag 0b9f6e1c-5a47-4d3e-9c21-7f8a6b5d4e3f",
 		"blazemeter deploy-prod-west-apps-kubernetes12",
 		"{\n  \"api_keys\": {\n    \"grafana\": \"from-env\"\n  },\n  \"honeycomb\": \"" + hex32 + "\"",
@@ -170,6 +173,8 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"api_keys:\n  grafana: " + strings.Repeat("x", 600) + "\n  honeycomb: " + hex32,
 		"pusher:\n  app_id: 1234567\n  key: " + hex40[:20] + "\n  secret: " + hex40[20:],
 		"HONEYCOMB_PURGE_TOKEN=" + hex32,
+		"api_keys:\n  honeycomb:\n    production: " + hex32,
+		"GITHUB_CLIENT_ID=" + hex40[:20] + "\nSECRET=" + hex40 + "\nGITHUB_CLIENT_SECRET=" + hex40,
 		"HONEYCOMB_TENANT_SECRET=" + hex32,
 		"api_keys:  # production\n  grafana: from-env\n  honeycomb: " + hex32,
 		"# box\ncurl -s -u jo.doe@acme.io:" + mix32 + " https://api.box.com",
@@ -286,6 +291,8 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"postgres://app:testK7qRvZ2p@localhost:5432/app",
 		"mysql://app:none@prod-db.acme.io:3306/app",
 		"mysql://app:test1234@127.db.acme.io:3306/app",
+		"postgres://admin:admin@prod-db.acme.io:5432/app",
+		"mysql://app:R7mQ-mock-K9vT2z@127.0.0.1:3306/app",
 	} {
 		assert.NotEmpty(t, scanVendors(t, doc), doc)
 	}

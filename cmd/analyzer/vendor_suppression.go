@@ -140,7 +140,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 		}
 		return false, ""
 	}
-	if accountEmailVendors[f.EntityType] || classify.IsPlaceholderURI(f.raw) {
+	if accountEmailVendors[f.EntityType] || classify.IsDummyLogin(f.raw) {
 		return true, reasonVendorStructuralNoise
 	}
 	if f.vendorWordOnly && !f.labelled {
@@ -308,7 +308,7 @@ var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret\w*[\s"':=]*$`
 // value follows a label naming it a credential, or the secret it is paired with does. One pass over the text serves every
 // finding, because a log can hold thousands of ids.
 func markLabelled(data []byte, findings []analyzeResult) {
-	seen, labelled, isClientSecret := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	seen, labelled, isClientSecret, isPart := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	names := map[string]string{} // the line up to a labelled value, and the line that heads it
 	lengths := map[int]bool{}
 	for _, f := range findings {
@@ -318,7 +318,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 		seen[f.raw], lengths[len(f.raw)] = false, true
 		for _, part := range f.parts {
 			if part != "" {
-				seen[part], lengths[len(part)] = false, true
+				seen[part], isPart[part], lengths[len(part)] = false, true, true
 			}
 		}
 	}
@@ -326,15 +326,18 @@ func markLabelled(data []byte, findings []analyzeResult) {
 	for n := range lengths {
 		for s := 0; s+n <= len(text); s++ {
 			v := text[s : s+n]
-			if _, wanted := seen[v]; !wanted || labelled[v] {
+			if _, wanted := seen[v]; !wanted || (labelled[v] && !isPart[v]) {
 				continue
 			}
 			seen[v] = true
 			before := text[max(s-credentialLabelWindow, 0):s]
+			if (startsLine(before) && hasWords(text[s+n:])) || !classify.HasCredentialLabel(before) {
+				continue
+			}
+			labelled[v] = true
 			isClientSecret[v] = isClientSecret[v] || clientSecretName.MatchString(before)
-			labelled[v] = (!startsLine(before) || !hasWords(text[s+n:])) && classify.HasCredentialLabel(before)
-			if labelled[v] {
-				names[v] = strings.ToLower(classify.NameAndHeading(before))
+			if name := strings.ToLower(classify.NameAndHeading(before)); isPart[v] && !strings.Contains(names[v], name) {
+				names[v] += name + "\n"
 			}
 		}
 	}
