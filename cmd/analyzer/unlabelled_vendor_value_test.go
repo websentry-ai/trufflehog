@@ -82,6 +82,8 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"image: ghcr.io/acme/honeycomb-auth:" + hex32,
 		"if token:\n    honeycomb = \"" + hex32 + "\"",
 		"fastly surrogate-key: " + mix32,
+		"bugsnag 0b9f6e1c-5a47-4d3e-9c21-7f8a6b5d4e3f",
+		"blazemeter deploy-prod-west-apps-kubernetes12",
 		"{\n  \"api_keys\": {\n    \"grafana\": \"from-env\"\n  },\n  \"honeycomb\": \"" + hex32 + "\"",
 	} {
 		assert.Empty(t, scanVendors(t, doc), doc)
@@ -161,6 +163,11 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		`{"cache":{"ttl":60},"honeycomb":{"key":"` + hex32 + `"}}`,
 		"honeycomb pw: " + hex32,
 		"GITHUB_CLIENT_ID=" + hex40[:20] + "\nGITHUB_CLIENT_SECRET=" + hex40,
+		"GITHUB_CLIENT_ID=" + hex40[:20] + "\nGITHUB_CLIENT_SECRET_PROD=" + hex40,
+		"PUSHER_APP_ID=1234567\nPUSHER_APP_KEY=" + hex40[:20] + "\nPUSHER_APP_SECRET=" + hex40[20:],
+		"cached honeycomb api key: " + hex32,
+		"cache API key for honeycomb: " + hex32,
+		"api_keys:  # production\n  grafana: from-env\n  honeycomb: " + hex32,
 		"# box\ncurl -s -u jo.doe@acme.io:" + mix32 + " https://api.box.com",
 	} {
 		assert.NotEmpty(t, scanVendors(t, doc), doc)
@@ -178,6 +185,8 @@ func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
 		"scrapfly scp-live-" + hex32,
 		"use mine for the download: hf_" + letters34,
 		"acme.fibery.io fibery " + hex32[:8] + "." + hex40[:35],
+		"everhour 4fd1-b7a0-9c3e52-86d1f0-a7b3c49e",
+		"ayrshare WUQE768P-OQPR9EKP-YKE9V9D6-LQDJD7KQ",
 		"ubidots BBFF-" + letters34[:30],
 		"Endpoint=https://acme.azconfig.io;Id=" + mix32[:20] + ";Secret=" + mix32 + letters34[:10] + "=",
 		"endorlabs endr+" + letters34[:16] + " endr+" + letters34[16:32],

@@ -196,6 +196,18 @@ var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,48}|[0-9a-fA-F]+)$
 // dottedHex is two hex runs around a dot, a format that no hash or id has.
 var dottedHex = regexp.MustCompile(`^[0-9a-f]{8,}\.[0-9a-f]{8,}$`)
 
+// isGroupedKey reports a value in four or more random groups ("WUQE768P-OQPR9EKP-…"),
+// a format that keys have. A UUID is an id, and a slug's groups are words.
+func isGroupedKey(raw string) bool {
+	groups, random := strings.Split(raw, "-"), 0
+	for _, g := range groups {
+		if strings.ContainsFunc(g, unicode.IsLetter) && strings.ContainsFunc(g, unicode.IsDigit) {
+			random++
+		}
+	}
+	return len(groups) >= 4 && random >= 3 && !classify.IsUUIDish(raw)
+}
+
 // accountEmailVendors report the email address of a login, which is no secret, and
 // take any word near the vendor's name for its password.
 var accountEmailVendors = map[string]bool{"Mrticktock": true, "Onedesk": true, "ZipBooks": true}
@@ -255,7 +267,7 @@ func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, foun
 		raw := string(res.Raw)
 		// A detector that reads a whole connection string asks for more than a word.
 		isPartOfMatch := len(res.RawV2) > len(res.Raw) && bytes.Contains(res.RawV2, res.Raw) && bytes.Contains(data, res.RawV2)
-		if _, seen := candidates[raw]; seen || isPartOfMatch || !idLikeToken.MatchString(raw) || dottedHex.MatchString(raw) {
+		if _, seen := candidates[raw]; seen || isPartOfMatch || !idLikeToken.MatchString(raw) || dottedHex.MatchString(raw) || isGroupedKey(raw) {
 			continue
 		}
 		candidates[raw] = scramble(raw)
@@ -288,13 +300,14 @@ func holdsKeyword(d detectors.Detector, raw string) bool {
 }
 
 // clientSecretName is the name of an OAuth client's secret, right before its value.
-var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret[\s"':=]*$`)
+var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret\w*[\s"':=]*$`)
 
 // markLabelled sets labelled on each vendor-word finding where some occurrence of its
-// value follows a label naming it a credential, or the client secret it is paired with does. One pass over the text serves every
+// value follows a label naming it a credential, or the secret it is paired with does. One pass over the text serves every
 // finding, because a log can hold thousands of ids.
 func markLabelled(data []byte, findings []analyzeResult) {
 	seen, labelled, isClientSecret := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	names := map[string]string{} // the line up to a labelled value
 	lengths := map[int]bool{}
 	for _, f := range findings {
 		if !f.vendorWordOnly {
@@ -318,6 +331,9 @@ func markLabelled(data []byte, findings []analyzeResult) {
 			before := text[max(s-credentialLabelWindow, 0):s]
 			isClientSecret[v] = isClientSecret[v] || clientSecretName.MatchString(before)
 			labelled[v] = (!startsLine(before) || !hasWords(text[s+n:])) && classify.HasCredentialLabel(before)
+			if labelled[v] {
+				names[v] = strings.ToLower(before[strings.LastIndex(before, "\n")+1:])
+			}
 		}
 	}
 	for i, f := range findings {
@@ -325,7 +341,9 @@ func markLabelled(data []byte, findings []analyzeResult) {
 		// there is no label to read.
 		findings[i].labelled = f.vendorWordOnly && (!seen[f.raw] || labelled[f.raw])
 		for _, part := range f.parts {
-			findings[i].labelled = findings[i].labelled || (f.vendorWordOnly && isClientSecret[part])
+			// PUSHER_APP_SECRET is the secret of a Pusher app id; SESSION_SECRET is not.
+			ofVendor := slices.ContainsFunc(f.keywords, func(k string) bool { return strings.Contains(names[part], strings.ToLower(k)) })
+			findings[i].labelled = findings[i].labelled || (f.vendorWordOnly && (isClientSecret[part] || ofVendor))
 		}
 	}
 }

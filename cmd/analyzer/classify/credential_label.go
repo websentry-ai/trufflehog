@@ -26,6 +26,9 @@ var (
 	pinned = regexp.MustCompile(`(?:^|[\s"'=])[\w.-]+/[\w./-]+[:@]$`)
 	// cacheEntry is a key that names a cache entry: "cache miss, key=", "Cache restored from key: ".
 	cacheEntry = regexp.MustCompile(`(?i)\bcached?\b[\w ]{0,20}[ ,:]+key[\s"'=:]*$`)
+	apiKey     = regexp.MustCompile(`(?i)\b(?:api|access|secret)[ _-]?key[\s"'=:]*$`)
+	// lineComment ends a line of YAML or TOML: "api_keys:  # production".
+	lineComment = regexp.MustCompile(`\s#.*$`)
 	// codeBlock is a line that opens a block of code, not a list: "if token:".
 	codeBlock = regexp.MustCompile(`^\s*(?:if|elif|else|for|while|with|def|class|case|try|except)\b`)
 
@@ -89,7 +92,7 @@ func HasCredentialLabel(before string) bool {
 	if curlUser.MatchString(before) {
 		return true
 	}
-	if pinned.MatchString(before) || cacheEntry.MatchString(before) {
+	if pinned.MatchString(before) || (cacheEntry.MatchString(before) && !apiKey.MatchString(before)) {
 		return false
 	}
 	before = purpose.ReplaceAllString(before, ":")
@@ -162,11 +165,12 @@ func listHeading(line, above string) string {
 	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t-")) }
 	lines := strings.Split(above, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		l := strings.TrimRight(lines[i], " \t\r{[(")
+		uncommented := strings.TrimRight(lineComment.ReplaceAllString(lines[i], ""), " \t\r")
+		l := strings.TrimRight(uncommented, " \t{[(")
 		if section, ok := strings.CutSuffix(strings.TrimSpace(l), "]"); ok && strings.HasPrefix(section, "[") {
 			return section[1:] + ":"
 		}
-		isMap := l != strings.TrimRight(lines[i], " \t\r")
+		isMap := l != uncommented
 		opens := strings.HasSuffix(l, ":") || (strings.HasSuffix(l, "=") && isMap)
 		if l != "" && (indent(l) < indent(line) || (opens && !isMap && indent(l) == indent(line))) {
 			if opens {
