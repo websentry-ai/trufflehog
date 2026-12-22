@@ -193,6 +193,9 @@ const credentialLabelWindow = 500
 // or a long mixed run (an Azure account key) is not one.
 var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,48}|[0-9a-fA-F]+)$`)
 
+// dottedHex is two hex runs around a dot, a format that no hash or id has.
+var dottedHex = regexp.MustCompile(`^[0-9a-f]{8,}\.[0-9a-f]{8,}$`)
+
 // accountEmailVendors report the email address of a login, which is no secret, and
 // take any word near the vendor's name for its password.
 var accountEmailVendors = map[string]bool{"Mrticktock": true, "Onedesk": true, "ZipBooks": true}
@@ -252,7 +255,7 @@ func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, foun
 		raw := string(res.Raw)
 		// A detector that reads a whole connection string asks for more than a word.
 		isPartOfMatch := len(res.RawV2) > len(res.Raw) && bytes.Contains(res.RawV2, res.Raw) && bytes.Contains(data, res.RawV2)
-		if _, seen := candidates[raw]; seen || isPartOfMatch || !idLikeToken.MatchString(raw) {
+		if _, seen := candidates[raw]; seen || isPartOfMatch || !idLikeToken.MatchString(raw) || dottedHex.MatchString(raw) {
 			continue
 		}
 		candidates[raw] = scramble(raw)

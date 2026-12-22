@@ -177,6 +177,7 @@ func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
 		"s.4kQ9xZr7Lm2Vt8Wn3Bp6Yc1D https://vault-acme.hashicorp.cloud:8200",
 		"scrapfly scp-live-" + hex32,
 		"use mine for the download: hf_" + letters34,
+		"acme.fibery.io fibery " + hex32[:8] + "." + hex40[:35],
 		"ubidots BBFF-" + letters34[:30],
 		"Endpoint=https://acme.azconfig.io;Id=" + mix32[:20] + ";Secret=" + mix32 + letters34[:10] + "=",
 		"endorlabs endr+" + letters34[:16] + " endr+" + letters34[16:32],
