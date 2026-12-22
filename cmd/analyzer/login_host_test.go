@@ -201,6 +201,14 @@ func TestDBConnectionURI_LocalPlaceholderIsSuppressed(t *testing.T) {
 		suppress, _, _ := s.decideAny(f, nil, []byte(raw), &documentFacts{data: []byte(raw)})
 		require.Equal(t, want, suppress, raw)
 	}
+	for text, want := range map[string]bool{
+		"redis://:unused@localhost":          true,
+		"redis://:unused@cache.acme-corp.io": false,
+	} {
+		f := analyzeResult{EntityType: customdetectors.DBConnectionURIName, raw: "unused"}
+		suppress, _, _ := s.decideAny(f, nil, []byte(text), &documentFacts{data: []byte(text)})
+		require.Equal(t, want, suppress, text)
+	}
 }
 
 func TestFindURLLogins_UnbrokenLoginsAreLinear(t *testing.T) {

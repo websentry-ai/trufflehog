@@ -554,7 +554,8 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte,
 			return true, reason, s.vendorMode
 		}
 	}
-	if s.vendorMode != suppressionOff && f.EntityType == customdetectors.DBConnectionURIName && logins.isLocalPlaceholderLoginURL(f.raw) {
+	if s.vendorMode != suppressionOff && f.EntityType == customdetectors.DBConnectionURIName &&
+		(logins.isLocalPlaceholderLoginURL(f.raw) || logins.allLocalPlaceholders(f.raw)) {
 		return true, reasonVendorStructuralLocalLogin, s.vendorMode
 	}
 	if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) {
