@@ -153,6 +153,7 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"{\n\"api_keys\": {\n\"honeycomb\": \"" + hex32 + `"`,
 		`public string HoneycombApiKey { get; set; } = "` + hex32 + `";`,
 		`{"api_keys": {"grafana": {"from_env": true}, "honeycomb": "` + hex32 + `"}}`,
+		`{"api_keys": {"grafana": {"source": {"env": "X"}}, "honeycomb": "` + hex32 + `"}}`,
 		`API_KEYS["honeycomb"] = "` + hex32 + `"`,
 		`config.apiKeys.honeycomb = "` + hex32 + `"`,
 		"honeycomb.apiKey.prod=" + hex32,
@@ -315,7 +316,11 @@ func TestUnlabelledMatchDoesNotHideALogin(t *testing.T) {
 		s.vendorMode = mode
 		modes[mode] = s.scan(context.Background(), []byte(doc), 0.45)
 	}
-	require.Equal(t, modes[suppressionOff][0].End, modes[suppressionShadow][0].End)
+	require.Len(t, modes[suppressionShadow], len(modes[suppressionOff]))
+	for i, off := range modes[suppressionOff] {
+		shadow := modes[suppressionShadow][i]
+		require.Equal(t, []any{off.EntityType, off.Start, off.End, off.Score}, []any{shadow.EntityType, shadow.Start, shadow.End, shadow.Score})
+	}
 }
 
 // "secret" is a placeholder in a URL, but on a live database host it is a weak password.
@@ -351,6 +356,10 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"mysql://app:blueknot-real42@prod-db.acme.io:3306/app",
 		"REDIS_URL=redis://:839104726519@redis:6379/0",
 		"postgres://app:test1234@localhost/app?sslmode=disable;postgres://app:test1234@prod-db.acme.io/app",
+		"postgres://app:test1234@localhost/app;postgres://app:test1234@prod-db.acme.io/app",
+		"postgres://app:test1234@localhost,postgres://app:test1234@prod-db.acme.io/app",
+		"postgres://app:test1234@localhost/app?%68ostaddr=10.2.0.7",
+		"postgres://app:test1234@localhost/app?application_name=api,worker&hostaddr=10.2.0.7",
 		"DATABASE_URLS=postgres://app:test1234@localhost/app?sslmode=disable,postgres://app:test1234@prod-db.acme.io/app",
 		"postgres://app:test1234@localhost:5432/app?sslmode=require&hostaddr=10.2.0.7",
 		"postgres://app:app@db.corp.local:5432/app",

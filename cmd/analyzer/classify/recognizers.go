@@ -854,14 +854,17 @@ func IsDummyLogin(v string) bool {
 
 // IsLocalDummyLogin matches the throwaway logins of a development database: the
 // user name repeated (app:app@localhost), or a password made of a word like "test1234"
-// or "fake". afterAt is the text after the "@".
+// or "fake". afterAt is the text after the "@"; one with unusual options is no dummy,
+// because "?hostaddr=10.2.0.7" is where a PostgreSQL URL really goes.
 func IsLocalDummyLogin(user, pw, afterAt string) bool {
 	word := strings.TrimRight(strings.ToLower(pw), "0123456789")
-	// "?hostaddr=10.2.0.7" is where a PostgreSQL URL really goes.
-	return isLocalHost(afterAt) && !strings.Contains(afterAt, "host=") && !strings.Contains(afterAt, "hostaddr=") && (strings.EqualFold(pw, user) || (word != "" && strings.EqualFold(word, user)) || localWords.MatchString(word) || localDummyPasswords[word] || placeholderPasswords[word] ||
+	return isLocalHost(afterAt) && plainRest.MatchString(afterAt) && !strings.Contains(afterAt, "host=") && !strings.Contains(afterAt, "hostaddr=") && (strings.EqualFold(pw, user) || (word != "" && strings.EqualFold(word, user)) || localWords.MatchString(word) || localDummyPasswords[word] || placeholderPasswords[word] ||
 		// "R7mQ-mock-K9vT2z" is random, not words.
 		(!strings.ContainsAny(word, "0123456789") && slices.ContainsFunc(strings.FieldsFunc(word, isWordBreak), func(w string) bool { return localDummyWords[w] })))
 }
+
+// plainRest is the rest of an ordinary database URL: "localhost:5432/app?sslmode=disable".
+var plainRest = regexp.MustCompile(`^[^/?]*(?:/[^?@:;|]*)?(?:\?[\w=&.-]*)?[,;:.)\]}]*$`)
 
 // localWords is a password made of the words of a development setup: "app_password", "my-secret-pw".
 var localWords = regexp.MustCompile(`^(?:(?:test|dev|local|my|root|user|admin|app|db|super|secret|postgres|mysql|mongo|redis|password|passwd|pass|pwd|pw|only)[-_.]?)+$`)

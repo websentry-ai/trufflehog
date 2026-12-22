@@ -221,8 +221,11 @@ func isLoginPassword(entity string) bool {
 	return entity == customdetectors.URLLoginCredentialName || entity == customdetectors.DBConnectionURIName
 }
 
-// loginSlot is the user, password, host and options of a URL login.
-var loginSlot = regexp.MustCompile(`//([^:/@\s]*):([^@\s"'/]+)@([^\s@/?#"'<>\\]*)(?:(?:/[^\s@/?#"'<>\\,]+)?/?(\?[^\s@"'<>\\,;|]*))?`)
+// loginSlot is the user and password of a URL login, and the rest of the URL.
+var loginSlot = regexp.MustCompile("//([^:/@\\s]*):([^@\\s\"'/]+)@([^\\s@\"'<>\\\\`]*)")
+
+// joinedURL is the start of the next URL in a list: "…/app,postgres://".
+var joinedURL = regexp.MustCompile(`[,;|]([a-zA-Z][\w+.-]*://)`)
 
 // loginStart is the start of a URL's login: "https://", "https://x-token:".
 var loginStart = regexp.MustCompile(`//(?:[^\s/@:]*:)?$`)
@@ -234,9 +237,9 @@ func markLocalDummies(data []byte, findings []analyzeResult) {
 		return
 	}
 	dummy := map[string]bool{}
-	for _, m := range loginSlot.FindAllStringSubmatch(string(data), -1) {
+	for _, m := range loginSlot.FindAllStringSubmatch(joinedURL.ReplaceAllString(string(data), " $1"), -1) {
 		only, seen := dummy[m[2]]
-		dummy[m[2]] = (only || !seen) && classify.IsLocalDummyLogin(m[1], m[2], m[3]+m[4])
+		dummy[m[2]] = (only || !seen) && classify.IsLocalDummyLogin(m[1], m[2], m[3])
 	}
 	for i, f := range findings {
 		findings[i].localDummy = isLoginPassword(f.EntityType) && dummy[f.raw]

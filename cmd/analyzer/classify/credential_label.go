@@ -204,7 +204,9 @@ func HasCredentialLabel(before string) bool {
 // that is named a credential ("api_keys:\n  honeycomb: ", `"api_keys": {"honeycomb": "`).
 func headedAsCredential(line, above string) bool {
 	heading, outer := listHeading(line, above)
-	line = closedMap.ReplaceAllString(line, "")
+	for closedMap.MatchString(line) {
+		line = closedMap.ReplaceAllString(line, "")
+	}
 	if i := strings.LastIndex(line, "{"); i >= 0 && !strings.Contains(line[i:], "}") {
 		heading, outer = strings.TrimSpace(line[:i]), ""
 	}
