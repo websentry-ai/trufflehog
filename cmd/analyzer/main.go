@@ -10,11 +10,9 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"maps"
 	"math"
 	"net/http"
 	"os"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -80,8 +78,6 @@ type analyzeResult struct {
 	vendorWordOnly bool
 	labelled       bool // a vendorWordOnly value that the text names as a credential
 	localDummy     bool // a login password used only for throwaway local logins
-	// parts are the other values of a credential made of several, such as a client secret.
-	parts []string
 }
 
 type scanner struct {
@@ -595,17 +591,14 @@ func dedupeIdentical(in []analyzeResult) []analyzeResult {
 		entity     string
 		start, end int
 	}
-	seen := make(map[key]int, len(in))
+	seen := make(map[key]struct{}, len(in))
 	out := make([]analyzeResult, 0, len(in))
 	for _, r := range in {
 		k := key{r.EntityType, r.Start, r.End}
-		if i, dup := seen[k]; dup {
-			// One account id pairs with every token near it; keep them all, or the
-			// label check reads whichever pair came first.
-			out[i].parts = append(out[i].parts, r.parts...)
+		if _, dup := seen[k]; dup {
 			continue
 		}
-		seen[k] = len(out)
+		seen[k] = struct{}{}
 		out = append(out, r)
 	}
 	return out
@@ -670,7 +663,6 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 				raw:        string(res.Raw),
 
 				vendorWordOnly: wordOnly[string(res.Raw)],
-				parts:          slices.Collect(maps.Values(res.SecretParts)),
 			})
 			out = append(out, secretPartResults(runes, entity, res, score, runeBase)...)
 		}

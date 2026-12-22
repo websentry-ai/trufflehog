@@ -828,8 +828,9 @@ func isLowerWordSeg(s string) bool {
 }
 
 // IsPlaceholderURI matches URIs whose userinfo is a well-known dummy pair
-// (user:pass@host) or holds a placeholder password, on any host. A weak password
-// that a real server could have (app:app@, test1234) is a dummy only on a local host.
+// (user:pass@host) or whose password says it is a placeholder, on any host. A weak
+// password that a real server could have (app:app@, test1234) is a dummy only on a
+// local host.
 func IsPlaceholderURI(v string) bool {
 	i := strings.Index(v, "://")
 	if i < 0 {
@@ -844,7 +845,7 @@ func IsPlaceholderURI(v string) bool {
 		return true
 	}
 	user, pw, ok := strings.Cut(rest[:at], ":")
-	return ok && (IsPlaceholderPassword(pw) || IsLocalDummyLogin(user, pw, rest[at+1:]))
+	return ok && (saysPlaceholder(strings.ToLower(pw)) || IsLocalDummyLogin(user, pw, rest[at+1:]))
 }
 
 // IsLocalDummyLogin matches the throwaway logins of a development database: the
@@ -914,9 +915,11 @@ func IsPlaceholderBasicAuth(v string) bool {
 // IsPlaceholderURI it keys only on the credential, never the host.
 func IsPlaceholderPassword(v string) bool {
 	lower := strings.ToLower(v)
-	if placeholderPasswords[lower] {
-		return true
-	}
+	return placeholderPasswords[lower] || saysPlaceholder(lower)
+}
+
+// saysPlaceholder matches a lower-case password that says it is not a real one.
+func saysPlaceholder(lower string) bool {
 	for _, m := range []string{"your_", "your-", "change-me", "change_me", "do-not-use", "do_not_use",
 		"not-a-real", "not_a_real", "not-real", "not_real"} {
 		if strings.Contains(lower, m) {

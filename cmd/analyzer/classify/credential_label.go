@@ -17,6 +17,8 @@ var (
 	quotedKey = regexp.MustCompile(`["']\\*\s*:[\s\\"'\[(]*$`)
 	// assigned is a name set to the value with "=": `DEPLOY_REF="`.
 	assigned = regexp.MustCompile(`[^:=]==?>?[\s\\"'\[({]*$`)
+	// curlUser is the login slot of curl: `-u jo@acme.io:`.
+	curlUser = regexp.MustCompile(`(?:^|\s)(?:-u|--user)[\s=]*["']?[^\s:"']+:$`)
 
 	labelMarkup = strings.NewReplacer(`\n`, "\n", `\t`, " ", "*", "", "`", "")
 )
@@ -30,27 +32,24 @@ func wordSet(words string) map[string]bool {
 }
 
 var (
-	credentialWords = wordSet(`key apikey token secret password passwd pwd passphrase login
-		credential credentials creds auth authorization bearer pat`)
+	credentialWords = wordSet(`key apikey token secret password passwd pwd passphrase pass login
+		credential credentials cred creds auth authorization bearer pat`)
 	// Names that run their words together: "ACRPWD", "storageaccountkey".
-	fusedLabelEndings = []string{"apikey", "accesskey", "accountkey", "storagekey", "secretkey", "token", "secret", "password", "passwd", "pwd"}
+	fusedLabelEndings = []string{"apikey", "writekey", "accesskey", "accountkey", "storagekey", "secretkey", "token", "secret", "password", "passwd", "pwd"}
 	// Names of a value that is no secret: "trace_id", "cache key", "token count".
-	identifierWords = wordSet(`id ids identifier uuid guid hash digest checksum fingerprint sha sha1 sha256 md5 etag
+	identifierWords = wordSet(`id ids identifier uuid guid hash hashed digest checksum fingerprint sha sha1 sha256 md5 etag
 		commit revision rev ref branch build run job trace span request session page cursor index row map count max min
 		file image version dedup dedupe cache idempotency public publishable primary foreign partition sort object lookup
-		issue project ticket next continuation encoded csrf`)
+		issue project ticket next continuation encoded csrf name type`)
 	// Of those, the ones that say nothing about a token or a secret, which can belong
 	// to a project or a session ("CODACY_PROJECT_TOKEN").
 	scopeWords = wordSet("project session object issue ticket page build run job image")
-	// "key" and "auth" are ordinary words, so "the key ABC" names nothing.
-	weakWords = wordSet("key auth")
+	// These are ordinary words too, so "the key ABC" names nothing.
+	weakWords = wordSet("key auth pass")
 	articles  = wordSet("the a an this that each every same whose which with")
 	// Words between a name and its value: `"value": `, `--body `, `: string =`, "should be".
 	linkWords = wordSet(`value values default body string str text plaintext secure securestring type parameter literal from data
 		var let const set to is be was are now should will old new current`)
-	// Words that may follow the credential word inside one name: GITLAB_TOKEN_PROD=.
-	suffixWords = wordSet(`prod production staging stage dev development test live value new old current default
-		backup main secondary us eu ap west east v1 v2 v3`)
 	// Request headers that carry a vendor's key without saying so.
 	vendorKeyHeaders = wordSet("x-honeycomb-team x-jfrog-art-api x-metabase-session")
 )
@@ -77,11 +76,16 @@ func HasCredentialLabel(before string) bool {
 	if loc := stringPrefix.FindStringIndex(before); loc != nil {
 		before = before[:loc[0]+1]
 	}
+	if curlUser.MatchString(before) {
+		return true
+	}
 	line, above := lastLine(before)
 	tokens := labelToken.FindAllString(line, -1)
-	// A line that only links ("  default = ", "  - ") continues the one above it.
-	if !slices.ContainsFunc(tokens, func(t string) bool { return kindOf(t, "", false) != linkName }) {
-		line, _ = lastLine(strings.TrimSpace(above))
+	// A line that only links ("  default = ", "  - ") continues the one above it, and
+	// so does an entry of a list ("api_keys:\n  honeycomb: ").
+	above = strings.TrimSpace(above)
+	if strings.HasSuffix(above, ":") || !slices.ContainsFunc(tokens, func(t string) bool { return kindOf(t, "", false) != linkName }) {
+		line, _ = lastLine(above)
 		tokens = append(labelToken.FindAllString(line, -1), tokens...)
 	}
 	// headers.set("X-Api-Key", "…"), | API key | … |, env.API_KEY || "…"
@@ -152,13 +156,8 @@ func kindOf(token, previous string, joined bool) nameKind {
 	if !slices.ContainsFunc(words, func(w string) bool { return !linkWords[w] }) {
 		return linkName
 	}
-	for len(words) > 1 && suffixWords[words[len(words)-1]] {
-		words = words[:len(words)-1]
-	}
-	last := words[len(words)-1]
-	if singular := strings.TrimSuffix(last, "s"); credentialWords[singular] {
-		last = singular
-	}
+	words = cutSuffix(words, token)
+	last := singular(words[len(words)-1])
 	if !credentialWords[last] {
 		if prefix, ok := cutFusedLabel(last); ok && !identifierWords[prefix] {
 			return credentialName
@@ -177,10 +176,36 @@ func kindOf(token, previous string, joined bool) nameKind {
 	if identifierWords[qualifier] && (last == "key" || !scopeWords[qualifier]) {
 		return identifierName
 	}
-	if weakWords[last] && !joined && (qualifier == "" || articles[qualifier]) {
+	if weakWords[last] && !joined && (qualifier == "" || articles[qualifier] || last == "pass") {
 		return plainName
 	}
 	return credentialName
+}
+
+// cutSuffix drops the words after the last telling one: "GITLAB_TOKEN_PROD" and
+// "API_KEY_1" name a token and a key. A name that starts with that word is something
+// else ("token_bucket"), unless it is a constant ("TOKEN_PROD").
+func cutSuffix(words []string, token string) []string {
+	if strings.ContainsAny(token, "./") {
+		return words
+	}
+	first := 1
+	if token == strings.ToUpper(token) {
+		first = 0
+	}
+	for i := len(words) - 1; i >= first; i-- {
+		if _, fused := cutFusedLabel(words[i]); fused || credentialWords[singular(words[i])] || identifierWords[words[i]] {
+			return words[:i+1]
+		}
+	}
+	return words
+}
+
+func singular(word string) string {
+	if s := strings.TrimSuffix(word, "s"); credentialWords[s] {
+		return s
+	}
+	return word
 }
 
 func cutFusedLabel(word string) (string, bool) {
@@ -198,7 +223,7 @@ func labelWords(name string) []string {
 	var words []string
 	for _, part := range strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 		for _, w := range splitCamel(part) {
-			if w = strings.ToLower(w); strings.TrimRight(w, "0123456789") != "" && !suffixWords[w] && !identifierWords[w] {
+			if w = strings.ToLower(w); strings.TrimRight(w, "0123456789") != "" && !identifierWords[w] {
 				w = strings.TrimRight(w, "0123456789")
 			}
 			words = append(words, w)

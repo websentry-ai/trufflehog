@@ -134,7 +134,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 		}
 		return false, ""
 	}
-	if vendor := accountEmailVendors[f.EntityType]; (vendor != "" && !hasOwnPassword(data, f.raw, vendor)) || classify.IsPlaceholderURI(f.raw) {
+	if accountEmailVendors[f.EntityType] || classify.IsPlaceholderURI(f.raw) {
 		return true, reasonVendorStructuralNoise
 	}
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
@@ -187,21 +187,9 @@ const credentialLabelWindow = 64
 // or a long mixed run (an Azure account key) is not one.
 var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,48}|[0-9a-fA-F]+)$`)
 
-// accountEmailVendors report a login pair by its email address and take any word near
-// the vendor's name for the password, so a finding counts only when the email's own
-// record names the vendor and gives a password as its next field.
-var (
-	accountEmailVendors = map[string]string{"Mrticktock": "mrticktock", "Onedesk": "onedesk", "ZipBooks": "zipbooks"}
-	nextFieldPassword   = regexp.MustCompile(`(?i)^["'\\,;\s]*(?:mrticktock |onedesk |zipbooks )?["']?\w*(?:password|passwd|pwd|pass)["'\\]*\s*[:=]\s*["'\\]*[^\s"'\\]{6,}`)
-)
-
-func hasOwnPassword(data []byte, email, vendor string) bool {
-	return !allOccurrences(data, email, func(d []byte, s int) bool {
-		end := s + len(email)
-		record := bytes.ToLower(d[max(s-80, 0):min(end+80, len(d))])
-		return !bytes.Contains(record, []byte(vendor)) || !nextFieldPassword.Match(d[end:min(end+160, len(d))])
-	})
-}
+// accountEmailVendors report the email address of a login, which is no secret, and
+// take any word near the vendor's name for its password.
+var accountEmailVendors = map[string]bool{"Mrticktock": true, "Onedesk": true, "ZipBooks": true}
 
 // isLoginPassword reports whether a detector reports the password of a URL login.
 func isLoginPassword(entity string) bool {
@@ -289,9 +277,8 @@ func holdsKeyword(d detectors.Detector, raw string) bool {
 }
 
 // markLabelled sets labelled on each vendor-word finding where some occurrence of its
-// value, or of another part of the same credential (a client id next to its
-// client_secret), follows a label naming it a credential. One pass over the text
-// serves every finding, because a log can hold thousands of ids.
+// value follows a label naming it a credential. One pass over the text serves every
+// finding, because a log can hold thousands of ids.
 func markLabelled(data []byte, findings []analyzeResult) {
 	seen, labelled := map[string]bool{}, map[string]bool{}
 	lengths := map[int]bool{}
@@ -299,11 +286,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 		if !f.vendorWordOnly {
 			continue
 		}
-		for _, part := range slices.Concat(f.parts, []string{f.raw}) {
-			if part != "" {
-				seen[part], lengths[len(part)] = false, true
-			}
-		}
+		seen[f.raw], lengths[len(f.raw)] = false, true
 	}
 	text := string(data)
 	for n := range lengths {
@@ -319,8 +302,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 	for i, f := range findings {
 		// A value that is not in the text was decoded or rebuilt by its detector, so
 		// there is no label to read.
-		findings[i].labelled = f.vendorWordOnly && (!seen[f.raw] || labelled[f.raw] ||
-			slices.ContainsFunc(f.parts, func(p string) bool { return labelled[p] }))
+		findings[i].labelled = f.vendorWordOnly && (!seen[f.raw] || labelled[f.raw])
 	}
 }
 

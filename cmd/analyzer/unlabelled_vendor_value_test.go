@@ -60,6 +60,11 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"honeycomb dedup key " + hex32,
 		"idempotency-key: " + hex32 + " honeycomb",
 		"zipbooks: password rotation notes\nCo-authored-by: Jo Doe <jo.doe@acme.io>",
+		"MAPBOX_STYLE=streets\nCLOUDFLARE_ZONE_ID=" + hex32 + "\nSESSION_SECRET=" + hex40[:32],
+		"honeycomb: hashed_token=" + hex32,
+		"honeycomb token_bucket=" + hex32,
+		"honeycomb secret_name=" + hex32,
+		"honeycomb tests pass " + hex32,
 	} {
 		require.Empty(t, scanVendors(t, doc), doc)
 	}
@@ -102,9 +107,15 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"honeycomb_api_keys:\n  - " + hex32,
 		"<key>HoneycombApiKey</key>\n<string>" + hex32 + "</string>",
 		"| Honeycomb API key | `" + hex32 + "` |",
-		`{"zipbooks": {"email": "jo.doe@acme.io", "password": "Harbor42Lamp"}}`,
-		"ZIPBOOKS_EMAIL=jo.doe@acme.io\nZIPBOOKS_PASSWORD=Harbor42Lamp",
-		"zipbooks login: jo.doe@acme.io\nzipbooks password: Harbor42Lamp",
+		"FASTLY_TOKEN_1=" + mix32,
+		"FASTLY_API_TOKEN_READONLY=" + mix32,
+		"HONEYCOMB_API_KEY_QA=" + hex32,
+		"honeycomb\nTOKEN_PROD=" + hex32,
+		"api_keys:\n  honeycomb: " + hex32,
+		"fastly api key:\n- prod: " + mix32,
+		"FASTLY_PASS=" + mix32,
+		"HONEYCOMB_WRITEKEY=" + hex32,
+		"# box\ncurl -s -u jo.doe@acme.io:" + mix32 + " https://api.box.com",
 	} {
 		require.NotEmpty(t, scanVendors(t, doc), doc)
 	}
@@ -145,12 +156,6 @@ func TestLabelOnAnyPairedTokenCounts(t *testing.T) {
 	for range 20 {
 		require.NotEmpty(t, scanVendors(t, doc))
 	}
-	merged := dedupeIdentical([]analyzeResult{
-		{EntityType: "Twilio", End: 9, parts: []string{"a"}},
-		{EntityType: "Twilio", End: 9, parts: []string{"b"}},
-	})
-	require.Len(t, merged, 1)
-	require.Equal(t, []string{"a", "b"}, merged[0].parts)
 }
 
 // Dummy database passwords, in the words the false-positive reviews held.
@@ -172,6 +177,7 @@ func TestDummyLoginPasswordsAreNotReported(t *testing.T) {
 func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 	for _, doc := range []string{
 		"postgres://app:app@prod-db.acme.io:5432/app",
+		"postgres://postgres:postgres@prod-db.acme.io:5432/app",
 		"postgres://app:test1234@prod-db.acme.io:5432/app",
 		"postgres://app:app@prod-db:5432/app",
 		"postgres://svc:harbor-mock-lime-42@db.acme.io:5432/app",
