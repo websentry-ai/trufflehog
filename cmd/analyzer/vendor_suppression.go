@@ -197,7 +197,7 @@ func isLoginPassword(entity string) bool {
 }
 
 // loginSlot is the user, password and host of a URL login.
-var loginSlot = regexp.MustCompile(`://([^:/@\s]*):([^@\s]+)@([^\s@]{0,253})`)
+var loginSlot = regexp.MustCompile(`://([^:/@\s]*):([^@\s]+)@([^\s@/?#"'<>\\]{0,253})`)
 
 // markLocalDummies sets localDummy on each login password that the text uses only in
 // throwaway logins on a local host ("://app:app@localhost").
@@ -244,7 +244,7 @@ func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, foun
 	var swaps []string
 	for _, res := range found {
 		raw := string(res.Raw)
-		if _, seen := candidates[raw]; seen || !idLikeToken.MatchString(raw) || !bytes.Contains(data, res.Raw) {
+		if _, seen := candidates[raw]; seen || !idLikeToken.MatchString(raw) {
 			continue
 		}
 		candidates[raw] = scramble(raw)
@@ -271,8 +271,8 @@ func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, foun
 
 func holdsKeyword(d detectors.Detector, raw string) bool {
 	return slices.ContainsFunc(d.Keywords(), func(k string) bool {
-		// A key's own prefix ("hf_") is not a vendor's name.
-		return !strings.HasSuffix(k, "_") && strings.Contains(strings.ToLower(raw), strings.ToLower(k))
+		// A key's own prefix ("hf_", "BBFF-") is not a vendor's name.
+		return !strings.HasSuffix(k, "_") && !strings.HasSuffix(k, "-") && strings.Contains(strings.ToLower(raw), strings.ToLower(k))
 	})
 }
 

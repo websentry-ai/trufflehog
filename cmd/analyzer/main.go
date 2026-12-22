@@ -25,6 +25,7 @@ import (
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
 	"github.com/trufflesecurity/trufflehog/v3/pkg/engine/ahocorasick"
+	"github.com/trufflesecurity/trufflehog/v3/pkg/pb/detector_typepb"
 	regexp "github.com/wasilibs/go-re2"
 )
 
@@ -617,7 +618,10 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 			log.Printf("scan detector_error req=%s detector=%s bytes=%d err=%v", reqID, match.Key.Type().String(), len(data), err)
 			continue
 		}
-		wordOnly := vendorWordOnly(ctx, match, data, found)
+		var wordOnly map[string]bool
+		if s.vendorMode != suppressionOff && match.Key.Type() != detector_typepb.DetectorType_CustomRegex {
+			wordOnly = vendorWordOnly(ctx, match, data, found)
+		}
 		for _, res := range found {
 			score := unverifiedScore
 			entity := res.DetectorType.String()
@@ -678,16 +682,16 @@ func dedupeOverlapping(in []analyzeResult) []analyzeResult {
 	copy(ranked, in)
 	sort.SliceStable(ranked, func(i, j int) bool {
 		a, b := ranked[i], ranked[j]
+		// Suppression drops an unlabelled vendor-word match, so it must not take a
+		// real finding on the same text down with it.
+		if ua, ub := a.vendorWordOnly && !a.labelled, b.vendorWordOnly && !b.labelled; ua != ub {
+			return ub
+		}
 		if a.Score != b.Score {
 			return a.Score > b.Score
 		}
 		if ra, rb := entityRank(a.EntityType), entityRank(b.EntityType); ra != rb {
 			return ra < rb
-		}
-		// Suppression drops an unlabelled vendor-word match, so it must not take a
-		// real finding on the same text down with it.
-		if ua, ub := a.vendorWordOnly && !a.labelled, b.vendorWordOnly && !b.labelled; ua != ub {
-			return ub
 		}
 		if wa, wb := a.End-a.Start, b.End-b.Start; wa != wb {
 			return wa > wb

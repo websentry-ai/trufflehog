@@ -878,12 +878,20 @@ var (
 // Domains reserved for examples, where no real server can be.
 var exampleDomain = regexp.MustCompile(`(?:^|\.)(?:example\.(?:com|org|net)|example|test|invalid|localhost)$`)
 
+// isLocalHost reports whether every host after the "@" is local: a MongoDB URL can
+// list several.
 func isLocalHost(afterAt string) bool {
-	host := strings.ToLower(afterAt)
-	if i := strings.IndexAny(host, ":/?#,; \t\r\n\"'`<>)\\"); i >= 0 {
-		host = host[:i]
+	hosts := strings.ToLower(afterAt)
+	if i := strings.IndexAny(hosts, "/?#; \t\r\n\"'`<>)\\"); i >= 0 {
+		hosts = hosts[:i]
 	}
-	return localHosts[host] || strings.HasPrefix(host, "127.") || exampleDomain.MatchString(host)
+	for _, host := range strings.Split(strings.TrimRight(hosts, ","), ",") {
+		host, _, _ = strings.Cut(host, ":")
+		if !localHosts[host] && !strings.HasPrefix(host, "127.") && !exampleDomain.MatchString(host) {
+			return false
+		}
+	}
+	return true
 }
 
 var placeholderUserinfo = map[string]bool{

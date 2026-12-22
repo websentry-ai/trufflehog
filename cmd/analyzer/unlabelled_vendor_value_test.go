@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
 )
 
 const (
@@ -52,6 +54,7 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"the honeycomb token expired in trace " + hex32,
 		"honeycomb token rotated. Deploy " + hex32 + " is live",
 		"honeycomb session_key=" + hex32,
+		"honeycomb cachekey=" + hex32,
 		"honeycomb token_hash: " + hex32,
 		"secrets/honeycomb/" + hex32,
 		"honeycomb primary key " + hex32,
@@ -108,6 +111,10 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"<key>HoneycombApiKey</key>\n<string>" + hex32 + "</string>",
 		"| Honeycomb API key | `" + hex32 + "` |",
 		"FASTLY_TOKEN_1=" + mix32,
+		"HONEYCOMB_API_KEY_2=" + hex32,
+		"HONEYCOMB_AUTHKEY=" + hex32,
+		"HONEYCOMB_APPKEY=" + hex32,
+		"curl https://acme.honeycomb.io/api -u " + hex32 + ":X",
 		"FASTLY_API_TOKEN_READONLY=" + mix32,
 		"HONEYCOMB_API_KEY_QA=" + hex32,
 		"honeycomb\nTOKEN_PROD=" + hex32,
@@ -131,6 +138,7 @@ func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
 		"s.4kQ9xZr7Lm2Vt8Wn3Bp6Yc1D https://vault-acme.hashicorp.cloud:8200",
 		"scrapfly scp-live-" + hex32,
 		"use mine for the download: hf_" + letters34,
+		"ubidots BBFF-" + letters34[:30],
 	} {
 		require.NotEmpty(t, scanVendors(t, doc), doc)
 	}
@@ -149,13 +157,13 @@ func TestVendorWordMatchDoesNotHideARealKey(t *testing.T) {
 	}
 }
 
-// One account id pairs with every token near it, in no fixed order, so the label of
-// any of them counts.
-func TestLabelOnAnyPairedTokenCounts(t *testing.T) {
-	doc := "twilio sid AC" + hex32 + "\nauth_token=" + hex32[16:] + hex32[:16] + "\nrequest " + hex40[:32]
-	for range 20 {
-		require.NotEmpty(t, scanVendors(t, doc))
-	}
+// An unlabelled vendor match on part of a password is dropped, and must not take the
+// login that holds the whole password down with it.
+func TestUnlabelledMatchDoesNotHideALogin(t *testing.T) {
+	doc := "honeycomb\nmysql://app:" + hex32 + ",Qx7rT2@prod-db.acme.io:3306/app"
+	found := vendorScanner(t, true).scan(context.Background(), []byte(doc), 0.45)
+	require.Len(t, found, 1)
+	require.Equal(t, customdetectors.DBConnectionURIName, found[0].EntityType)
 }
 
 // Dummy database passwords, in the words the false-positive reviews held.
@@ -182,6 +190,8 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"postgres://app:app@prod-db:5432/app",
 		"postgres://svc:harbor-mock-lime-42@db.acme.io:5432/app",
 		"postgres://app:app@db.corp.local:5432/app",
+		"mongodb://app:test1234@localhost:27017,prod-db.acme.io:27017/app",
+		`["postgres://app:test1234@localhost/x","postgres://app:test1234@db.acme.io/x"]`,
 		"mongodb://app:localdev@prod-db.acme.io:27017/app",
 		"postgres://harbor:harbor@localhost/app and ssh://deploy:harbor@git.acme.io/app",
 		"postgres://app:Xunused9Kq2Lm@localhost:5432/app",

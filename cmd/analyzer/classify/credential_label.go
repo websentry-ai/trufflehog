@@ -17,8 +17,9 @@ var (
 	quotedKey = regexp.MustCompile(`["']\\*\s*:[\s\\"'\[(]*$`)
 	// assigned is a name set to the value with "=": `DEPLOY_REF="`.
 	assigned = regexp.MustCompile(`[^:=]==?>?[\s\\"'\[({]*$`)
-	// curlUser is the login slot of curl: `-u jo@acme.io:`.
-	curlUser = regexp.MustCompile(`(?:^|\s)(?:-u|--user)[\s=]*["']?[^\s:"']+:$`)
+	// curlUser is the login slot of curl, where a key is the user or its password:
+	// `-u `, `-u jo@acme.io:`.
+	curlUser = regexp.MustCompile(`(?:^|\s)(?:-u|--user)[\s=]*["']?(?:[^\s:"']+:)?$`)
 
 	labelMarkup = strings.NewReplacer(`\n`, "\n", `\t`, " ", "*", "", "`", "")
 )
@@ -35,7 +36,7 @@ var (
 	credentialWords = wordSet(`key apikey token secret password passwd pwd passphrase pass login
 		credential credentials cred creds auth authorization bearer pat`)
 	// Names that run their words together: "ACRPWD", "storageaccountkey".
-	fusedLabelEndings = []string{"apikey", "writekey", "accesskey", "accountkey", "storagekey", "secretkey", "token", "secret", "password", "passwd", "pwd"}
+	fusedLabelEndings = []string{"key", "token", "secret", "password", "passwd", "pwd"}
 	// Names of a value that is no secret: "trace_id", "cache key", "token count".
 	identifierWords = wordSet(`id ids identifier uuid guid hash hashed digest checksum fingerprint sha sha1 sha256 md5 etag
 		commit revision rev ref branch build run job trace span request session page cursor index row map count max min
