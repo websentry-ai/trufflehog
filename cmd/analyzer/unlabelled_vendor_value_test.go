@@ -83,6 +83,16 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"if token:\n    honeycomb = \"" + hex32 + "\"",
 		"fastly surrogate-key: " + mix32,
 		"MonkeyLearn: " + hex40,
+		"auth:\n  enabled: true\nhoneycomb_team: " + hex32,
+		"secrets:\n  - db\nlabels:\n  honeycomb: " + hex32,
+		"auth:\n  issuer: honeycomb\n  audience: " + hex32,
+		"credentials:\n  - vendor: honeycomb\n    created_by: " + hex32,
+		"honeycomb: fix token refresh (" + hex32 + ")",
+		"[honeycomb] token expired for " + hex32,
+		"honeycomb storage_key: " + hex32,
+		"# honeycomb\n- restore_cache:\n    key: " + hex32,
+		"annotations:\n  app: honeycomb\n  checksum/secret: " + hex32,
+		"honeycomb login; mkdir -p " + hex32,
 		"GITHUB_CLIENT_ID=" + hex40[:20] + "\nGITHUB_CLIENT_SECRET_HASH=" + hex40,
 		"{\"api_keys\": {\n    \"grafana\": \"from-env\"\n  },\n  \"honeycomb\": \"" + hex32 + "\"",
 		"bugsnag 0b9f6e1c-5a47-4d3e-9c21-7f8a6b5d4e3f",
@@ -174,6 +184,9 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"pusher:\n  app_id: 1234567\n  key: " + hex40[:20] + "\n  secret: " + hex40[20:],
 		"HONEYCOMB_PURGE_TOKEN=" + hex32,
 		"api_keys:\n  honeycomb:\n    production: " + hex32,
+		"variable \"honeycomb_key\" {\n  type    = string\n  default = \"" + hex32 + "\"\n}",
+		"- name: HONEYCOMB_KEY\n  required: true\n  default: " + hex32,
+		"the honeycomb api key (" + hex32 + ") works",
 		"GITHUB_CLIENT_ID=" + hex40[:20] + "\nSECRET=" + hex40 + "\nGITHUB_CLIENT_SECRET=" + hex40,
 		"HONEYCOMB_TENANT_SECRET=" + hex32,
 		"api_keys:  # production\n  grafana: from-env\n  honeycomb: " + hex32,
@@ -259,7 +272,7 @@ func TestWeakDatabasePasswordOnARemoteHostIsReported(t *testing.T) {
 // Dummy database passwords, in the words the false-positive reviews held.
 func TestDummyLoginPasswordsAreNotReported(t *testing.T) {
 	withGeneric := vendorScanner(t, true)
-	for _, pw := range []string{"unused", "not-a-real-password", "fake-pw", "insecure-dev", "localdev", "test1234", "none", "app"} {
+	for _, pw := range []string{"unused", "not-a-real-password", "fake-pw", "insecure-dev", "localdev", "test1234", "none", "app", "app_password", "my-secret-pw", "app123"} {
 		for _, host := range []string{"localhost", "127.0.0.1", "[::1]", "[0:0:0:0:0:0:0:1]", "db", "host.docker.internal", "db.example.com"} {
 			for _, scheme := range []string{"postgres", "mongodb"} {
 				doc := scheme + "://app:" + pw + "@" + host + ":5432/app"

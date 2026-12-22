@@ -27,6 +27,19 @@ var (
 	// cacheEntry is a key that names a cache entry: "cache miss, key=", "Cache restored from key: ".
 	cacheEntry = regexp.MustCompile(`(?i)\bcached?\b[\w ]{0,20}[ ,:]+key[\s"'=:]*$`)
 	apiKey     = regexp.MustCompile(`(?i)\b(?:api|access|secret)[ _-]?key[\s"'=:]*$`)
+	// reference ends at a commit or a user, not at a value: "token expired for ", "auth fix landed in ".
+	reference = regexp.MustCompile(`(?i)\s(?:in|for|from|by|after|user|uid|client|team)\s+\[?$`)
+	// inBrackets is the word before a bracket: "fix token refresh (".
+	inBrackets = regexp.MustCompile(`([\w-]+)\s+\($`)
+	// cacheStep and bareKey find the key of a CI cache: "- restore_cache:\n    key: ".
+	cacheStep = regexp.MustCompile(`(?i)(?:actions/cache|(?:restore|save)_cache)[^\n]*\n(?:[^\n]*\n){0,6}[^\n]*$`)
+	bareKey   = regexp.MustCompile(`(?i)(?:^|\n)\s*(?:keys?|restore-keys):[^\n]*(?:\n\s*-[^\n]*)*$`)
+	// otherField is an entry of a credential map that holds no credential: "created_by: ".
+	otherField = regexp.MustCompile(`(?i)(?:^|[\s"'{,_-])(?:team|user|account|realm|audience|aud|org|arn|zone|app|by)["']?\s*[:=]+[\s"']*$`)
+	// authMap holds settings of a login, such as its issuer, as often as a credential.
+	authMap = regexp.MustCompile(`(?i)(?:^|[\s"'_-])(?:auth|login)["']?\s*[:=]*$`)
+	// loginFlag is the password of "docker login -p ".
+	loginFlag = regexp.MustCompile(`\blogin\b[^;&|]*\s-p\s*["']?$`)
 	// lineComment ends a line of YAML or TOML: "api_keys:  # production".
 	lineComment = regexp.MustCompile(`\s#.*$`)
 	// codeBlock is a line that opens a block of code, not a list: "if token:".
@@ -60,12 +73,16 @@ var (
 	// "hashed password". Any other names what the token is for: "PURGE_TOKEN", "REDIS_PASSWORD".
 	noSecretWords = wordSet(`id ids hash hashed digest checksum fingerprint etag count max min index row
 		next continuation cursor csrf encoded public publishable request dedup dedupe idempotency`)
+	// Keys that are no secret: "storage key", "gpg: using EDDSA key".
+	keyKinds = wordSet(`s3 storage blob record message event group lock kafka kms rsa eddsa gpg ssh host node
+		query correlation natural unique duplicate composite document artifact missing`)
 	// These are ordinary words too, so "the key ABC" names nothing.
 	weakWords = wordSet("key auth pass")
 	articles  = wordSet("the a an this that each every same whose which with")
 	// Words between a name and its value: `"value": `, `--body `, `: string =`, "should be".
 	linkWords = wordSet(`name type value values default body string str text plaintext secure securestring parameter literal from data
-		var let const set to is be was are now should will old new current`)
+		var let const set to is be was are now should will old new current
+		sensitive enabled required true false`)
 	// Request headers that carry a vendor's key without saying so.
 	vendorKeyHeaders = wordSet("x-honeycomb-team x-jfrog-art-api x-metabase-session")
 )
@@ -98,12 +115,18 @@ func HasCredentialLabel(before string) bool {
 	if pinned.MatchString(before) || (cacheEntry.MatchString(before) && !apiKey.MatchString(before)) {
 		return false
 	}
+	if reference.MatchString(before) || (bareKey.MatchString(before) && cacheStep.MatchString(before)) {
+		return false
+	}
+	if m := inBrackets.FindStringSubmatch(before); m != nil && kindOf(m[1], "", true) != credentialName {
+		return false
+	}
 	before = purpose.ReplaceAllString(before, ":")
 	line, above := lastLine(before)
 	tokens := labelToken.FindAllString(line, -1)
 	// A line that only links ("  default = ", "  - ") continues the one above it.
-	if !slices.ContainsFunc(tokens, func(t string) bool { return kindOf(t, "", false) != linkName }) {
-		line, _ = lastLine(strings.TrimSpace(above))
+	for strings.TrimSpace(above) != "" && !slices.ContainsFunc(tokens, func(t string) bool { return kindOf(t, "", false) != linkName }) {
+		line, above = lastLine(strings.TrimRight(above, " \t\r\n"))
 		tokens = append(labelToken.FindAllString(line, -1), tokens...)
 	}
 	// headers.set("X-Api-Key", "…"), | API key | … |, env.API_KEY || "…"
@@ -123,7 +146,7 @@ func HasCredentialLabel(before string) bool {
 			continue
 		}
 		if token == "-p" || (token == "p" && strings.Contains(line, " -p")) {
-			return slices.ContainsFunc(tokens, func(t string) bool { return strings.EqualFold(t, "login") })
+			return loginFlag.MatchString(line)
 		}
 		if joined && vendorKeyHeaders[strings.ToLower(token)] {
 			return true
@@ -159,7 +182,8 @@ func headedAsCredential(line, above string) bool {
 		heading, outer = strings.TrimSpace(line[:i]), ""
 	}
 	// The heading may be an entry of another list: "api_keys:\n  honeycomb:\n    production: ".
-	return heading != "" && !codeBlock.MatchString(heading) && HasCredentialLabel(outer+heading)
+	return heading != "" && !otherField.MatchString(line) && !authMap.MatchString(heading) &&
+		!codeBlock.MatchString(heading) && HasCredentialLabel(outer+heading)
 }
 
 // listHeading is the line that a "name: value" line is listed under: the nearest one
@@ -168,6 +192,7 @@ func headedAsCredential(line, above string) bool {
 func listHeading(line, above string) (heading, outer string) {
 	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t-")) }
 	lines := strings.Split(above, "\n")
+	flat := true           // no line in between is indented deeper, so an equal indent can still be the heading
 	closed, below := 0, "" // maps that end between lines[i] and the line
 	for i := len(lines) - 1; i >= 0; i-- {
 		closed += strings.Count(below, "}") - strings.Count(below, "{")
@@ -179,12 +204,13 @@ func listHeading(line, above string) (heading, outer string) {
 		}
 		isMap := l != uncommented
 		opens := strings.HasSuffix(l, ":") || (strings.HasSuffix(l, "=") && isMap)
-		if l != "" && (indent(l) < indent(line) || (opens && !isMap && indent(l) == indent(line))) {
+		if l != "" && (indent(l) < indent(line) || (opens && !isMap && flat && indent(l) == indent(line))) {
 			if opens && (!isMap || closed <= 0) {
 				return l, strings.Join(lines[:i], "\n") + "\n"
 			}
 			return "", ""
 		}
+		flat = flat && (l == "" || indent(l) <= indent(line))
 	}
 	return "", ""
 }
@@ -215,6 +241,10 @@ func lastRune(s string) string {
 // credential, "token_id" an identifier. previous is the word before a name that is
 // a single word ("api key"); joined is true when an operator ties the name to a value.
 func kindOf(token, previous string, joined bool) nameKind {
+	// The annotation that restarts a pod: "checksum/secret: ".
+	if strings.HasPrefix(token, "checksum/") {
+		return identifierName
+	}
 	// "process.env.API_KEY" is named by its last part.
 	words := labelWords(token[strings.LastIndexAny(token, "./")+1:])
 	if len(words) == 0 {
@@ -239,6 +269,9 @@ func kindOf(token, previous string, joined bool) nameKind {
 		qualifier = words[len(words)-2]
 	} else if p := labelWords(previous); len(p) > 0 && !linkWords[p[len(p)-1]] {
 		qualifier = p[len(p)-1]
+	}
+	if last == "key" && keyKinds[qualifier] {
+		return identifierName
 	}
 	if identifierWords[qualifier] && (last == "key" || noSecretWords[qualifier]) {
 		return identifierName

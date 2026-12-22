@@ -336,7 +336,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 			}
 			labelled[v] = true
 			isClientSecret[v] = isClientSecret[v] || clientSecretName.MatchString(before)
-			if name := strings.ToLower(classify.NameAndHeading(before)); isPart[v] && !strings.Contains(names[v], name) {
+			if name := strings.ToLower(classify.NameAndHeading(before)); isPart[v] && len(names[v]) < credentialLabelWindow && !strings.Contains(names[v], name) {
 				names[v] += name + "\n"
 			}
 		}

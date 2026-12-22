@@ -857,10 +857,13 @@ func IsDummyLogin(v string) bool {
 // or "fake". afterAt is the text after the "@".
 func IsLocalDummyLogin(user, pw, afterAt string) bool {
 	word := strings.TrimRight(strings.ToLower(pw), "0123456789")
-	return isLocalHost(afterAt) && (pw == user || localDummyPasswords[word] || placeholderPasswords[word] ||
+	return isLocalHost(afterAt) && (strings.EqualFold(pw, user) || strings.EqualFold(word, user) || localWords.MatchString(word) || localDummyPasswords[word] || placeholderPasswords[word] ||
 		// "R7mQ-mock-K9vT2z" is random, not words.
 		(!strings.ContainsAny(word, "0123456789") && slices.ContainsFunc(strings.FieldsFunc(word, isWordBreak), func(w string) bool { return localDummyWords[w] })))
 }
+
+// localWords is a password made of the words of a development setup: "app_password", "my-secret-pw".
+var localWords = regexp.MustCompile(`^(?:(?:test|dev|local|my|root|user|admin|app|db|super|secret|postgres|mysql|mongo|redis|password|passwd|pass|pwd|pw|only)[-_.]?)+$`)
 
 func isWordBreak(r rune) bool { return r == '-' || r == '_' || r == '.' }
 
