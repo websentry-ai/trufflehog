@@ -219,7 +219,7 @@ func listHeading(line, above string) (heading, outer string) {
 	closed, below := 0, "" // maps that end between lines[i] and the line
 	for i := len(lines) - 1; i >= 0; i-- {
 		// A comment on a line of its own says nothing of where the list ends.
-		if l := strings.TrimSpace(lines[i]); strings.HasPrefix(l, "#") && !strings.HasSuffix(l, ":") {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "#") {
 			continue
 		}
 		closed += strings.Count(below, "}") - strings.Count(below, "{")
@@ -283,7 +283,9 @@ func kindOf(token, previous string, joined bool) nameKind {
 	if strings.HasPrefix(token, "checksum/") {
 		return identifierName
 	}
-	joined = joined || strings.HasPrefix(token, "--") // "--auth "
+	if strings.HasPrefix(token, "--") {
+		joined, previous = true, "" // "honeycomb run --key "
+	}
 	// "process.env.API_KEY" is named by its last part.
 	words := labelWords(token[strings.LastIndexAny(token, "./")+1:])
 	if len(words) == 0 {
