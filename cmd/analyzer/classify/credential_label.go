@@ -19,9 +19,13 @@ var (
 	assigned = regexp.MustCompile(`[^:=]==?>?[\s\\"'\[({]*$`)
 	// curlUser is the login slot of curl, where a key is the user or its password:
 	// `-u `, `-u jo@acme.io:`.
-	curlUser = regexp.MustCompile(`\bcurl\s(?:[^\n]*\s)?(?:-u|--user)[\s=]*["']?(?:[^\s:"']+:)?$`)
-	// purpose says what a key is for: "the api key for my project: ".
-	purpose = regexp.MustCompile(`(?i)\sfor (?:the|this|my|our|your) [\w -]{1,30}:\s*$`)
+	curlUser = regexp.MustCompile(`\bcurl\s(?:(?:[^\n]|\\\n)*\s)?(?:-u|--user)[\s=]*["']?(?:[^\s:"']+:)?$`)
+	// purpose says what a key is for: "the api key for my project: ", "the key for honeycomb is ".
+	purpose = regexp.MustCompile(`(?i)\sfor (?:(?:the|this|my|our|your) )?[\w -]{1,30}(?::| is)\s*$`)
+	// pinned is a path right before the version it is pinned to: "uses: docker/login-action@".
+	pinned = regexp.MustCompile(`(?:^|[\s"'=])[\w.-]+/[\w./-]+[:@]$`)
+	// codeBlock is a line that opens a block of code, not a list: "if token:".
+	codeBlock = regexp.MustCompile(`^\s*(?:if|elif|else|for|while|with|def|class|case|try|except)\b`)
 
 	labelMarkup = strings.NewReplacer(`\n`, "\n", `\t`, " ", "*", "", "`", "")
 )
@@ -35,7 +39,7 @@ func wordSet(words string) map[string]bool {
 }
 
 var (
-	credentialWords = wordSet(`key apikey token secret password passwd pwd passphrase pass login
+	credentialWords = wordSet(`key apikey token secret password passwd pwd pw passphrase pass login
 		credential credentials cred creds auth authorization bearer pat`)
 	// Names that run their words together: "ACRPWD", "storageaccountkey".
 	fusedLabelEndings = []string{"key", "token", "secret", "password", "passwd", "pwd"}
@@ -44,10 +48,10 @@ var (
 		commit revision rev ref branch build run job trace span request session page cursor index row map count max min
 		file image version dedup dedupe cache idempotency public publishable primary foreign partition sort object lookup
 		issue ticket next continuation encoded csrf name type
-		owner tenant alias prefix bucket service dataset`)
+		owner tenant alias prefix bucket service dataset surrogate purge restore restored redis folder`)
 	// Of those, the ones that say nothing about a token or a secret, which can belong
 	// to a session or a build ("HONEYCOMB_SESSION_TOKEN").
-	scopeWords = wordSet("session object issue ticket page build run job image")
+	scopeWords = wordSet("session object issue ticket page build run job image service")
 	// These are ordinary words too, so "the key ABC" names nothing.
 	weakWords = wordSet("key auth pass")
 	articles  = wordSet("the a an this that each every same whose which with")
@@ -83,6 +87,9 @@ func HasCredentialLabel(before string) bool {
 	if curlUser.MatchString(before) {
 		return true
 	}
+	if pinned.MatchString(before) {
+		return false
+	}
 	before = purpose.ReplaceAllString(before, ":")
 	line, above := lastLine(before)
 	tokens := labelToken.FindAllString(line, -1)
@@ -90,8 +97,6 @@ func HasCredentialLabel(before string) bool {
 	if !slices.ContainsFunc(tokens, func(t string) bool { return kindOf(t, "", false) != linkName }) {
 		line, _ = lastLine(strings.TrimSpace(above))
 		tokens = append(labelToken.FindAllString(line, -1), tokens...)
-	} else if heading := listHeading(line, above); heading != "" {
-		tokens = append(labelToken.FindAllString(heading, -1), tokens...)
 	}
 	// headers.set("X-Api-Key", "…"), | API key | … |, env.API_KEY || "…"
 	for n := len(tokens); n > 0 && (tokens[n-1] == "," || tokens[n-1] == "|"); n-- {
@@ -112,6 +117,10 @@ func HasCredentialLabel(before string) bool {
 		if token == "-p" || (token == "p" && strings.Contains(line, " -p")) {
 			return slices.ContainsFunc(tokens, func(t string) bool { return strings.EqualFold(t, "login") })
 		}
+		// "cache miss, key=" names a cache entry.
+		if strings.EqualFold(token, "key") && strings.Contains(strings.ToLower(line), "cache") {
+			return false
+		}
 		if joined && vendorKeyHeaders[strings.ToLower(token)] {
 			return true
 		}
@@ -127,22 +136,41 @@ func HasCredentialLabel(before string) bool {
 		case linkName:
 			linked = true
 		default:
-			if distance++; (named && !linked) || distance > maxLabelDistance {
+			if distance++; named && !linked {
+				return headedAsCredential(line, above)
+			}
+			if distance > maxLabelDistance {
 				return false
 			}
 		}
 	}
-	return false
+	return headedAsCredential(line, above)
+}
+
+// headedAsCredential reports whether a "name: value" entry sits in a list or a map
+// that is named a credential ("api_keys:\n  honeycomb: ", `"api_keys": {"honeycomb": "`).
+func headedAsCredential(line, above string) bool {
+	heading := listHeading(line, above)
+	if i := strings.LastIndex(line, "{"); i >= 0 && !strings.Contains(line[i:], "}") {
+		heading = strings.TrimSpace(line[:i])
+	}
+	return heading != "" && !codeBlock.MatchString(heading) && HasCredentialLabel(heading)
 }
 
 // listHeading is the line that a "name: value" line is listed under: the nearest one
-// above it with less indentation ("api_keys:\n  grafana: …\n  honeycomb: ").
+// above it with less indentation, or as much, that ends in ":" ("api_keys:\n  grafana: …\n
+// honeycomb: ") or opens a map ("api_keys = {"), or a "[section]".
 func listHeading(line, above string) string {
 	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t-")) }
-	lines := strings.Split(strings.TrimRight(above, "\r\n"), "\n")
+	lines := strings.Split(above, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if l := strings.TrimRight(lines[i], " \t\r"); l != "" && indent(l) < indent(line) {
-			if strings.HasSuffix(l, ":") {
+		l := strings.TrimRight(lines[i], " \t\r{[(")
+		if section, ok := strings.CutSuffix(strings.TrimSpace(l), "]"); ok && strings.HasPrefix(section, "[") {
+			return section[1:] + ":"
+		}
+		opens := strings.HasSuffix(l, ":") || (strings.HasSuffix(l, "=") && l != lines[i])
+		if l != "" && (indent(l) < indent(line) || (opens && indent(l) == indent(line))) {
+			if opens {
 				return l
 			}
 			return ""

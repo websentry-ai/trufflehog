@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
@@ -74,8 +75,15 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"HONEYCOMB_KEY_ALIAS=" + hex32,
 		"honeycomb auth:\n  dataset: " + hex32,
 		"honeycomb docker run -u " + hex32,
+		hex32 + " honeycomb: rotate auth token (#41)\n" + strings.Repeat("a1", 16) + " bump node (#40)",
+		"honeycomb cache miss, key=" + hex32,
+		"Cache restored from key: honeycomb-" + hex32,
+		"uses: honeycomb/auth@" + hex40[:32],
+		"image: ghcr.io/acme/honeycomb-auth:" + hex32,
+		"if token:\n    honeycomb = \"" + hex32 + "\"",
+		"fastly surrogate-key: " + mix32,
 	} {
-		require.Empty(t, scanVendors(t, doc), doc)
+		assert.Empty(t, scanVendors(t, doc), doc)
 	}
 }
 
@@ -137,9 +145,21 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"here is the honeycomb api key for our project: " + hex32,
 		"honeycomb api token for the build: " + hex32,
 		`{"service":"honeycomb","name":"TOKEN","value":"` + hex32 + `"}`,
+		"here's the key for honeycomb: " + hex32,
+		"the key for honeycomb is " + hex32,
+		`{"api_keys":{"grafana":"from-env","honeycomb":"` + hex32 + `"}}`,
+		"{\n  \"api_keys\": {\n    \"grafana\": \"from-env\",\n    \"honeycomb\": \"" + hex32 + "\"",
+		"API_KEYS = {\n    'grafana': None,\n    'honeycomb': '" + hex32 + "'",
+		"[api_keys]\ngrafana = \"from-env\"\nhoneycomb = \"" + hex32 + "\"",
+		"api_keys:\n" + strings.Repeat("  grafana: "+hex40+"\n", 6) + "  honeycomb: " + hex32,
+		"honeycomb api keys:\nstaging: from-env\nprod: " + hex32,
+		"curl https://api.box.com/2.0/users \\\n  -u jo.doe@acme.io:" + mix32,
+		"HONEYCOMB_SERVICE_TOKEN=" + hex32,
+		"honeycomb pw: " + hex32,
+		"GITHUB_CLIENT_ID=" + hex40[:20] + "\nGITHUB_CLIENT_SECRET=" + hex40,
 		"# box\ncurl -s -u jo.doe@acme.io:" + mix32 + " https://api.box.com",
 	} {
-		require.NotEmpty(t, scanVendors(t, doc), doc)
+		assert.NotEmpty(t, scanVendors(t, doc), doc)
 	}
 }
 
@@ -154,9 +174,10 @@ func TestVendorKeyWithItsOwnFormatIsReported(t *testing.T) {
 		"scrapfly scp-live-" + hex32,
 		"use mine for the download: hf_" + letters34,
 		"ubidots BBFF-" + letters34[:30],
+		"Endpoint=https://acme.azconfig.io;Id=" + mix32[:20] + ";Secret=" + mix32 + letters34[:10] + "=",
 		"endorlabs endr+" + letters34[:16] + " endr+" + letters34[16:32],
 	} {
-		require.NotEmpty(t, scanVendors(t, doc), doc)
+		assert.NotEmpty(t, scanVendors(t, doc), doc)
 	}
 }
 
@@ -204,7 +225,7 @@ func TestDummyLoginPasswordsAreNotReported(t *testing.T) {
 		for _, host := range []string{"localhost", "127.0.0.1", "[::1]", "db", "host.docker.internal", "db.example.com"} {
 			for _, scheme := range []string{"postgres", "mongodb"} {
 				doc := scheme + "://app:" + pw + "@" + host + ":5432/app"
-				require.Empty(t, scanVendors(t, doc), doc)
+				assert.Empty(t, scanVendors(t, doc), doc)
 				require.Empty(t, withGeneric.scan(context.Background(), []byte(doc), 0.45), doc)
 			}
 		}
@@ -231,6 +252,6 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"postgres://app:Xunused9Kq2Lm@localhost:5432/app",
 		"postgres://app:testK7qRvZ2p@localhost:5432/app",
 	} {
-		require.NotEmpty(t, scanVendors(t, doc), doc)
+		assert.NotEmpty(t, scanVendors(t, doc), doc)
 	}
 }

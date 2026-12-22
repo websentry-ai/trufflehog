@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
@@ -185,7 +186,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	return false, ""
 }
 
-const credentialLabelWindow = 200
+const credentialLabelWindow = 500
 
 // idLikeToken is the shape that hashes, commit ids and document ids share with real
 // keys: a bare run, no longer than ids get unless it is all hex. A URL, a key block
@@ -249,7 +250,9 @@ func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, foun
 	var swaps []string
 	for _, res := range found {
 		raw := string(res.Raw)
-		if _, seen := candidates[raw]; seen || !idLikeToken.MatchString(raw) {
+		// A detector that reads a whole connection string asks for more than a word.
+		isPartOfMatch := len(res.RawV2) > len(res.Raw) && bytes.Contains(res.RawV2, res.Raw) && bytes.Contains(data, res.RawV2)
+		if _, seen := candidates[raw]; seen || isPartOfMatch || !idLikeToken.MatchString(raw) {
 			continue
 		}
 		candidates[raw] = scramble(raw)
@@ -281,17 +284,25 @@ func holdsKeyword(d detectors.Detector, raw string) bool {
 	})
 }
 
+// clientSecretName is the name of an OAuth client's secret, right before its value.
+var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret[\s"':=]*$`)
+
 // markLabelled sets labelled on each vendor-word finding where some occurrence of its
-// value follows a label naming it a credential. One pass over the text serves every
+// value follows a label naming it a credential, or the client secret it is paired with does. One pass over the text serves every
 // finding, because a log can hold thousands of ids.
 func markLabelled(data []byte, findings []analyzeResult) {
-	seen, labelled := map[string]bool{}, map[string]bool{}
+	seen, labelled, isClientSecret := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	lengths := map[int]bool{}
 	for _, f := range findings {
 		if !f.vendorWordOnly {
 			continue
 		}
 		seen[f.raw], lengths[len(f.raw)] = false, true
+		for _, part := range f.parts {
+			if part != "" {
+				seen[part], lengths[len(part)] = false, true
+			}
+		}
 	}
 	text := string(data)
 	for n := range lengths {
@@ -301,14 +312,30 @@ func markLabelled(data []byte, findings []analyzeResult) {
 				continue
 			}
 			seen[v] = true
-			labelled[v] = classify.HasCredentialLabel(text[max(s-credentialLabelWindow, 0):s])
+			before := text[max(s-credentialLabelWindow, 0):s]
+			isClientSecret[v] = isClientSecret[v] || clientSecretName.MatchString(before)
+			labelled[v] = (!startsLine(before) || !hasWords(text[s+n:])) && classify.HasCredentialLabel(before)
 		}
 	}
 	for i, f := range findings {
 		// A value that is not in the text was decoded or rebuilt by its detector, so
 		// there is no label to read.
 		findings[i].labelled = f.vendorWordOnly && (!seen[f.raw] || labelled[f.raw])
+		for _, part := range f.parts {
+			findings[i].labelled = findings[i].labelled || (f.vendorWordOnly && isClientSecret[part])
+		}
 	}
+}
+
+// startsLine and hasWords find a line of its own, such as "<commit> fix the login" in
+// a list of commits: the line above it does not name its first word.
+func startsLine(before string) bool {
+	return strings.HasSuffix(strings.TrimRight(before, " \t"), "\n")
+}
+
+func hasWords(after string) bool {
+	line, _, _ := strings.Cut(after[:min(len(after), 80)], "\n")
+	return strings.ContainsFunc(line, unicode.IsLetter)
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a

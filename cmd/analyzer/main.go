@@ -77,9 +77,10 @@ type analyzeResult struct {
 	// vendorWordOnly: the detector keyed on a vendor's name near the value, and
 	// nothing in the value itself says it is that vendor's credential.
 	vendorWordOnly bool
-	labelled       bool // a vendorWordOnly value that the text names as a credential
-	yields         bool // an unlabelled vendorWordOnly value, which loses every overlap
-	localDummy     bool // a login password used only for throwaway local logins
+	labelled       bool              // a vendorWordOnly value that the text names as a credential
+	yields         bool              // an unlabelled vendorWordOnly value, which loses every overlap
+	parts          map[string]string // the values that the detector pairs, such as a client id and its secret
+	localDummy     bool              // a login password used only for throwaway local logins
 }
 
 type scanner struct {
@@ -670,6 +671,7 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 				raw:        string(res.Raw),
 
 				vendorWordOnly: wordOnly[string(res.Raw)],
+				parts:          res.SecretParts,
 			})
 			out = append(out, secretPartResults(runes, entity, res, score, runeBase)...)
 		}
