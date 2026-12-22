@@ -147,6 +147,8 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"api_keys:\n  grafana: from-env\n# added in May\n  honeycomb: " + hex32,
 		"api_keys:\n  grafana: from-env\n# Production:\n  honeycomb: " + hex32,
 		"honeycomb run --key " + hex32,
+		`public string HoneycombApiKey { get; set; } = "` + hex32 + `";`,
+		`{"api_keys": {"grafana": {"from_env": true}, "honeycomb": "` + hex32 + `"}}`,
 		`API_KEYS["honeycomb"] = "` + hex32 + `"`,
 		`config.apiKeys.honeycomb = "` + hex32 + `"`,
 		"honeycomb.apiKey.prod=" + hex32,

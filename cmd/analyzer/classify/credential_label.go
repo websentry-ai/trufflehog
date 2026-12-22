@@ -26,8 +26,10 @@ var (
 	purpose = regexp.MustCompile(`(?i)\sfor (?:(?:the|this|my|our|your) )?[\w -]{1,30}(?::| is)\s*$`)
 	// earlierEntries stand between a list's name and one of its values: `"api_keys": ["env", "`.
 	earlierEntries = regexp.MustCompile(`\[(?:\s*(?:"[^"\]]*"|'[^'\]]*')\s*,)+\s*["']?$`)
-	// optional is the empty half of a type: `key: str | None = "`.
-	optional = regexp.MustCompile(`\s*\|\s*(?:None|null|undefined)\b`)
+	// optional is the empty half of a type, or the accessors of a property: `key: str | None = "`, `ApiKey { get; set; } = "`.
+	optional = regexp.MustCompile(`\s*\|\s*(?:None|null|undefined)\b|\s*\{\s*get;[^{}]*\}`)
+	// closedMap is a finished entry of a map: `{"api_keys": {"grafana": {"on": true}, "honeycomb": "`.
+	closedMap = regexp.MustCompile(`\{[^{}]*\}`)
 	// inPath is a value that ends a path: "GET /api/keys/".
 	inPath = regexp.MustCompile(`\w/$`)
 	// pinned is a path right before the version it is pinned to: "uses: docker/login-action@".
@@ -202,6 +204,7 @@ func HasCredentialLabel(before string) bool {
 // that is named a credential ("api_keys:\n  honeycomb: ", `"api_keys": {"honeycomb": "`).
 func headedAsCredential(line, above string) bool {
 	heading, outer := listHeading(line, above)
+	line = closedMap.ReplaceAllString(line, "")
 	if i := strings.LastIndex(line, "{"); i >= 0 && !strings.Contains(line[i:], "}") {
 		heading, outer = strings.TrimSpace(line[:i]), ""
 	}
