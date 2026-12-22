@@ -78,7 +78,7 @@ var (
 	notFused = wordSet("monkey turkey donkey hockey jockey whiskey hotkey")
 	// Names of a value that is no secret: "trace_id", "cache key", "token count".
 	identifierWords = wordSet(`id ids identifier uuid guid hash hashed digest checksum fingerprint sha sha1 sha256 md5 etag
-		commit revision rev ref branch build run job trace span request session page cursor index row map count max min
+		commit revision rev ref branch build run job trace span request session page cursor index row count max min
 		file image version dedup dedupe cache idempotency public publishable primary foreign partition sort object lookup
 		issue ticket next continuation encoded csrf xsrf name type
 		owner tenant alias prefix bucket dataset surrogate purge restore restored redis folder`)

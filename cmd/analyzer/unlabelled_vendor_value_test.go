@@ -147,6 +147,7 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"api_keys:\n  grafana: from-env\n# added in May\n  honeycomb: " + hex32,
 		"api_keys:\n  grafana: from-env\n# Production:\n  honeycomb: " + hex32,
 		"honeycomb run --key " + hex32,
+		"TOMTOM_MAP_KEY=" + hex32,
 		"OPENWEATHER_APPID=" + hex32,
 		`openweather_params = {"appid": "` + hex32 + `"}`,
 		"openweather /weather?q=Oslo&appid=" + hex32,
