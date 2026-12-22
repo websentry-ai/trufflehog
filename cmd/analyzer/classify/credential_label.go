@@ -152,8 +152,8 @@ func HasCredentialLabel(before string) bool {
 		line, above = lastLine(strings.TrimRight(above, " \t\r\n"))
 		tokens = append(labelToken.FindAllString(line, -1), tokens...)
 	}
-	// headers.set("X-Api-Key", "…"), | API key | … |, env.API_KEY || "…"
-	for n := len(tokens); n > 0 && (tokens[n-1] == "," || tokens[n-1] == "|"); n-- {
+	// headers.set("X-Api-Key", "…"), | API key | … |, env.API_KEY || "…", apiKeys := []string{"…"}
+	for n := len(tokens); n > 0 && (tokens[n-1] == "," || tokens[n-1] == "|" || tokens[n-1] == "{"); n-- {
 		tokens = tokens[:n-1]
 	}
 	joined := strings.TrimRight(before, " \t") == "" || strings.ContainsAny(lastRune(before), "=:(,>[|\n→–—\"'")
@@ -218,6 +218,10 @@ func listHeading(line, above string) (heading, outer string) {
 	flat := true           // no line in between is indented deeper, so an equal indent can still be the heading
 	closed, below := 0, "" // maps that end between lines[i] and the line
 	for i := len(lines) - 1; i >= 0; i-- {
+		// A comment on a line of its own says nothing of where the list ends.
+		if l := strings.TrimSpace(lines[i]); strings.HasPrefix(l, "#") && !strings.HasSuffix(l, ":") {
+			continue
+		}
 		closed += strings.Count(below, "}") - strings.Count(below, "{")
 		below = lines[i]
 		uncommented := strings.TrimRight(lineComment.ReplaceAllString(lines[i], ""), " \t\r")

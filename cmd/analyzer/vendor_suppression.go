@@ -222,7 +222,7 @@ func isLoginPassword(entity string) bool {
 }
 
 // loginSlot is the user, password, host and options of a URL login.
-var loginSlot = regexp.MustCompile(`//([^:/@\s]*):([^@\s"'/]+)@([^\s@/?#"'<>\\]*)(?:(?:/[^\s@/?#"'<>\\,]+)?/?(\?[^\s@"'<>\\,]*))?`)
+var loginSlot = regexp.MustCompile(`//([^:/@\s]*):([^@\s"'/]+)@([^\s@/?#"'<>\\]*)(?:(?:/[^\s@/?#"'<>\\,]+)?/?(\?[^\s@"'<>\\,;|]*))?`)
 
 // loginStart is the start of a URL's login: "https://", "https://x-token:".
 var loginStart = regexp.MustCompile(`//(?:[^\s/@:]*:)?$`)
@@ -374,8 +374,8 @@ func markLabelled(data []byte, findings []analyzeResult) {
 		// there is no label to read.
 		findings[i].labelled = f.vendorWordOnly && (!seen[f.raw] || labelled[f.raw])
 		for _, part := range f.parts {
-			// PUSHER_APP_SECRET is the secret of a Pusher app id; SESSION_SECRET is not.
-			ofVendor := slices.ContainsFunc(f.keywords, func(k string) bool { return strings.Contains(names[part], strings.ToLower(k)) })
+			// PUSHER_APP_SECRET is the secret of a Pusher app id; SESSION_SECRET and GITHUB_WEBHOOK_SECRET are not.
+			ofVendor := !strings.Contains(names[part], "webhook") && slices.ContainsFunc(f.keywords, func(k string) bool { return strings.Contains(names[part], strings.ToLower(k)) })
 			findings[i].labelled = findings[i].labelled || (f.vendorWordOnly && (isClientSecret[part] || ofVendor))
 		}
 	}
