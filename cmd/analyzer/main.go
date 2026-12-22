@@ -73,6 +73,7 @@ type analyzeResult struct {
 	Source     string            `json:"source"`
 	Metadata   map[string]string `json:"metadata,omitempty"`
 	raw        string
+	keywords   []string
 }
 
 type scanner struct {
@@ -652,6 +653,7 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 				Source:     "trufflehog",
 				Metadata:   exposedMetadata(res.ExtraData),
 				raw:        string(res.Raw),
+				keywords:   match.Keywords(),
 			})
 			out = append(out, secretPartResults(runes, entity, res, score, runeBase)...)
 		}

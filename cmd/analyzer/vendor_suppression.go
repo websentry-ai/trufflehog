@@ -127,10 +127,16 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 		if rule := vendorStructuralRules[f.EntityType]; rule.match(f.raw) {
 			return true, rule.reason
 		}
+		if isWordPasswordOnLocalHost(data, f.raw) {
+			return true, reasonVendorStructuralLocalLogin
+		}
 		return false, ""
 	}
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
 		return true, reasonVendorStructuralDigest
+	}
+	if keywordOnlyInsideWords(data, f.raw, f.keywords) {
+		return true, reasonVendorKeywordFragment
 	}
 	if suppress, reason := decideURLAndUUID(f, data); suppress {
 		return true, reason
