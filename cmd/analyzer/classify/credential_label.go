@@ -176,6 +176,9 @@ func HasCredentialLabel(before string) bool {
 		if joined && vendorKeyHeaders[strings.ToLower(token)] {
 			return true
 		}
+		if joined && i == len(tokens)-1 && (strings.EqualFold(token, "name") || strings.EqualFold(token, "type")) {
+			return false // `"token": "***", "name": "`
+		}
 		previous := ""
 		if i > 0 {
 			previous = tokens[i-1]
@@ -232,7 +235,7 @@ func listHeading(line, above string) (heading, outer string) {
 		uncommented := strings.TrimRight(lineComment.ReplaceAllString(lines[i], ""), " \t\r")
 		l := strings.TrimRight(uncommented, " \t{[(")
 		if section, ok := strings.CutSuffix(strings.TrimSpace(l), "]"); ok && strings.HasPrefix(section, "[") {
-			return section[1:] + ":", ""
+			return strings.ReplaceAll(section[1:], ".", " ") + ":", "" // "[api_keys.honeycomb]"
 		}
 		isMap := l != uncommented
 		opens := strings.HasSuffix(l, ":") || (strings.HasSuffix(l, "=") && isMap)
@@ -313,7 +316,8 @@ func kindOf(token, previous string, joined bool) nameKind {
 	qualifier := ""
 	if len(words) > 1 {
 		qualifier = words[len(words)-2]
-	} else if p := labelWords(previous); len(p) > 0 && (!linkWords[p[len(p)-1]] || ages[p[len(p)-1]]) {
+	} else if p := labelWords(previous); len(p) > 0 && (!linkWords[p[len(p)-1]] || ages[p[len(p)-1]]) &&
+		(p[len(p)-1] != "public" || last == "key") { // "public $token = " is no public token
 		qualifier = p[len(p)-1]
 	}
 	if last == "key" && keyKinds[qualifier] {

@@ -335,7 +335,8 @@ func markLabelled(data []byte, findings []analyzeResult) {
 		}
 		seen[f.raw], lengths[len(f.raw)] = false, true
 		for _, part := range f.parts {
-			if part != "" {
+			// A server's address is no secret, and each has a length of its own.
+			if part != "" && !strings.Contains(part, "://") {
 				seen[part], isPart[part], lengths[len(part)] = false, true, true
 			}
 		}
@@ -343,7 +344,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 	text := string(data)
 	hasClientSecret := map[string]bool{}
 	for _, m := range clientSecretValue.FindAllStringSubmatch(text, -1) {
-		hasClientSecret[m[1]] = true
+		hasClientSecret[strings.ToLower(m[1])] = true
 	}
 	for n := range lengths {
 		for s := 0; s+n <= len(text); s++ {
@@ -360,7 +361,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 			// "https://<key>:X@acme.freshdesk.com" logs in with the key.
 			isLabel := classify.HasCredentialLabel(before) || (loginStart.MatchString(before) && inUserinfoAt(data, s, n))
 			if id := clientIDName.FindStringSubmatch(before); id != nil && len(hasClientSecret) > 0 {
-				isLabel = isLabel || hasClientSecret[id[1]]
+				isLabel = isLabel || hasClientSecret[strings.ToLower(id[1])]
 			}
 			if !isLabel || (startsLine(before) && hasWords(text[s+n:])) {
 				continue
