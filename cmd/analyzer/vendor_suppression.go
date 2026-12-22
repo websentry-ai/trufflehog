@@ -196,8 +196,9 @@ const credentialLabelWindow = 2000
 var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,48}|[0-9a-fA-F]+)$`)
 
 // keyFormat is a format that no hash or id has: two hex runs around a dot (Fibery),
-// hex in groups of 4, 4, 6, 6 and 8 (Everhour), or four groups of 8 capitals and digits (Ayrshare).
-var keyFormat = regexp.MustCompile(`^(?:[0-9a-f]{8,}\.[0-9a-f]{8,}|[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{6}-[0-9a-f]{6}-[0-9a-f]{8}|(?:[A-Z0-9]{8}-){3}[A-Z0-9]{8})$`)
+// hex in groups of 4, 4, 6, 6 and 8 (Everhour), or four
+// groups of 7 or 8 capitals and digits (Mailmodo, Ayrshare).
+var keyFormat = regexp.MustCompile(`^(?:[0-9a-f]{8,}\.[0-9a-f]{8,}|[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{6}-[0-9a-f]{6}-[0-9a-f]{8}|(?:[A-Z0-9]{7,8}-){3}[A-Z0-9]{7,8})$`)
 
 // isGroupedKey reports a value in four or more random groups ("WUQE768P-OQPR9EKP-…"),
 // a format that keys have. A UUID is an id, and a slug's groups are words.
@@ -221,7 +222,7 @@ func isLoginPassword(entity string) bool {
 }
 
 // loginSlot is the user, password, host and options of a URL login.
-var loginSlot = regexp.MustCompile(`//([^:/@\s]*):([^@\s"'/]+)@([^\s@/?#"'<>\\]*)(?:(?:/[^\s@/?#"'<>\\,]+)?/?(\?[^\s@"'<>\\]*))?`)
+var loginSlot = regexp.MustCompile(`//([^:/@\s]*):([^@\s"'/]+)@([^\s@/?#"'<>\\]*)(?:(?:/[^\s@/?#"'<>\\,]+)?/?(\?[^\s@"'<>\\,]*))?`)
 
 // loginStart is the start of a URL's login: "https://", "https://x-token:".
 var loginStart = regexp.MustCompile(`//(?:[^\s/@:]*:)?$`)
