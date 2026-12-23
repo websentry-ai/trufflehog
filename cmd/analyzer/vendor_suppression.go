@@ -119,7 +119,7 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 	digestAt := digestAtFor(f.raw)
 	if !strings.Contains(f.raw, "://") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
 		u, at, ok := unescapedAround(d, s, len(f.raw))
-		return ok && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) || digestAt(d, s)
+		return ok && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw)) || digestAt(d, s)
 	}) {
 		return true, reasonVendorStructuralInURL
 	}
@@ -302,7 +302,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		end := off + i
 		// The user follows the scheme's slashes, raw or JSON-escaped.
 		start := bytes.LastIndexByte(data[:end], '/')
-		if start < 0 || !classify.IsPlainUsername(string(data[start+1:end])) {
+		if user := data[start+1 : end]; start < 0 || len(user) > 0 && !classify.IsPlainUsername(string(user)) {
 			return false
 		}
 		off = end + len(slot)
@@ -506,7 +506,7 @@ func isLinkDelimiterByte(b byte) bool { return b < 0x80 && isLinkDelimiter(rune(
 // isLinkDelimiter is a character a link cannot contain: a control or space
 // character, a quote, or a bracket or separator around it.
 func isLinkDelimiter(r rune) bool {
-	return r <= 0x20 || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
+	return r <= 0x20 || r == 0x7f || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
 }
 
 func inHTTPURL(data []byte, pos int) bool {

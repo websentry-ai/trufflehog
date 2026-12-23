@@ -78,6 +78,8 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"long link newline":      `{"output":"docs https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\npaypal_client=` + key + `"}`,
 		"encoded vertical tab":   `{"output":"docs ` + link + `\vpaypal_client=` + key + `"}`,
 		"encoded nul":            `{"output":"docs ` + link + `\0paypal_client=` + key + `"}`,
+		"encoded delete":         `{"output":"docs ` + link + `\u007fpaypal_client=` + key + `"}`,
+		"templated password":     `{"output":"paypal sync: https:\/\/` + key + `:{{secret}}@api.acme.io\/v1"}`,
 		"far encoded newline":    `{"output":"docs https://docs.acme.io\n` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
 		"far encoded em space":   `{"output":"docs https://docs.acme.io\u2003` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
 		"plain link newline":     `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
@@ -92,6 +94,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	s := lookalikeScanner(t)
 	dropped := map[string]string{
 		"unused password":  "_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'",
+		"no username":      "DATABASE_URL=postgresql://:unused@127.0.0.1:1/none",
 		"fake password":    "DATABASE_URL=postgresql://admin:fake@127.0.0.1:5432/app",
 		"invalid password": "DATABASE_URL=mysql://svc:invalid@localhost/app",
 		"postgres host":    "DATABASE_URL=postgresql://admin:fake@db.acme.io:5432/app",
@@ -122,7 +125,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		})
 	}
 	// A real password in the query is kept beside a dummy login.
-	require.NotEmpty(t, scanTypes(s, "JDBC=jdbc:mysql://app:fake@db.acme.io:3306/app?user=app&password="+pw))
+	require.NotEmpty(t, entitiesOver(t, s, "JDBC=jdbc:mysql://app:fake@db.acme.io:3306/app?user=app&password="+pw, pw))
 	// A real password in a query the detector cut off is kept.
 	require.NotEmpty(t, scanTypes(s, "DATABASE_URL=postgresql://app:fake@db.acme.io:5432/app?sslmode=require&password="+pw))
 	require.NotEmpty(t, scanTypes(s, "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0?password="+pw))
@@ -186,7 +189,8 @@ func TestLookalike_FilePathIsNotASecret(t *testing.T) {
 	}{
 		{"/Users/jdoe/projects/frontend-app", "worktree path: /Users/jdoe/projects/frontend-app", true},
 		{"~/work/checkout/service", "azure cache at ~/work/checkout/service", true},
-		{"/home/svc/deploy/keys", "client_secret = /home/svc/deploy/keys", false},
+		{"/home/deploy/keys/main", "azure path /home/deploy/keys/main", true},
+		{"/home/deploy/keys/main", "client_secret = /home/deploy/keys/main", false},
 		{"/aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", "azure /aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", false},
 		{"/QzkLm/PwrTfYhN/vXcJqAbDeFgHiJkLmN", "azure /QzkLm/PwrTfYhN/vXcJqAbDeFgHiJkLmN", false},
 	} {
