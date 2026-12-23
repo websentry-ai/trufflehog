@@ -63,28 +63,30 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 	key := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	link := `https:\/\/docs.acme.io`
 	for name, text := range map[string]string{
-		"login slot":                  `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
-		"long query, escaped at sign": `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\u0040api.acme.io/v1`,
-		"escaped at sign":             `{"output":"paypal sync: https:\/\/svc:` + key + `\u0040api.acme.io\/v1"}`,
-		"outside link":                `{"output":"paypal client ` + key + ` see ` + link + `\/setup"}`,
-		"encoded newline":             `{"output":"docs ` + link + `\npaypal_client=` + key + `"}`,
-		"encoded form feed":           `{"output":"docs ` + link + `\fpaypal_client=` + key + `"}`,
-		"encoded paren":               `{"output":"(docs ` + link + `\u0029paypal_client=` + key + `"}`,
-		"encoded angle":               `{"output":"\u003ca href=` + link + `\u003epaypal_client=` + key + `\u003c\/a\u003e"}`,
-		"encoded separator":           `{"output":"docs ` + link + `\u2028paypal_client=` + key + `"}`,
-		"encoded em space":            `{"output":"docs ` + link + `\u2003paypal_client=` + key + `"}`,
-		"raw separator":               "docs https://docs.acme.io\u2028paypal_client=" + key,
-		"python hex newline":          "docs https://docs.acme.io\\x0apaypal_client=" + key,
-		"python utf-8 separator":      "docs https://docs.acme.io\\xe2\\x80\\xa8paypal_client=" + key,
-		"long link newline":           `{"output":"docs https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\npaypal_client=` + key + `"}`,
-		"encoded vertical tab":        `{"output":"docs ` + link + `\vpaypal_client=` + key + `"}`,
-		"encoded nul":                 `{"output":"docs ` + link + `\0paypal_client=` + key + `"}`,
-		"encoded delete":              `{"output":"docs ` + link + `\u007fpaypal_client=` + key + `"}`,
-		"templated password":          `{"output":"paypal sync: https:\/\/` + key + `:{{secret}}@api.acme.io\/v1"}`,
-		"far encoded newline":         `{"output":"docs https://docs.acme.io\n` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
-		"far double encoded newline":  `{"output": "{\"t\": \"docs https://docs.acme.io\\n` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `\"}"}`,
-		"far encoded em space":        `{"output":"docs https://docs.acme.io\u2003` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
-		"plain link newline":          `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
+		"login slot":                         `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
+		"long query, hex at sign":            `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\x40api.acme.io/v1`,
+		"long query, double escaped at sign": `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\\u0040api.acme.io/v1`,
+		"long query, escaped at sign":        `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\u0040api.acme.io/v1`,
+		"escaped at sign":                    `{"output":"paypal sync: https:\/\/svc:` + key + `\u0040api.acme.io\/v1"}`,
+		"outside link":                       `{"output":"paypal client ` + key + ` see ` + link + `\/setup"}`,
+		"encoded newline":                    `{"output":"docs ` + link + `\npaypal_client=` + key + `"}`,
+		"encoded form feed":                  `{"output":"docs ` + link + `\fpaypal_client=` + key + `"}`,
+		"encoded paren":                      `{"output":"(docs ` + link + `\u0029paypal_client=` + key + `"}`,
+		"encoded angle":                      `{"output":"\u003ca href=` + link + `\u003epaypal_client=` + key + `\u003c\/a\u003e"}`,
+		"encoded separator":                  `{"output":"docs ` + link + `\u2028paypal_client=` + key + `"}`,
+		"encoded em space":                   `{"output":"docs ` + link + `\u2003paypal_client=` + key + `"}`,
+		"raw separator":                      "docs https://docs.acme.io\u2028paypal_client=" + key,
+		"python hex newline":                 "docs https://docs.acme.io\\x0apaypal_client=" + key,
+		"python utf-8 separator":             "docs https://docs.acme.io\\xe2\\x80\\xa8paypal_client=" + key,
+		"long link newline":                  `{"output":"docs https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\npaypal_client=` + key + `"}`,
+		"encoded vertical tab":               `{"output":"docs ` + link + `\vpaypal_client=` + key + `"}`,
+		"encoded nul":                        `{"output":"docs ` + link + `\0paypal_client=` + key + `"}`,
+		"encoded delete":                     `{"output":"docs ` + link + `\u007fpaypal_client=` + key + `"}`,
+		"templated password":                 `{"output":"paypal sync: https:\/\/` + key + `:{{secret}}@api.acme.io\/v1"}`,
+		"far encoded newline":                `{"output":"docs https://docs.acme.io\n` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
+		"far double encoded newline":         `{"output": "{\"t\": \"docs https://docs.acme.io\\n` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `\"}"}`,
+		"far encoded em space":               `{"output":"docs https://docs.acme.io\u2003` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
+		"plain link newline":                 `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Contains(t, scanTypes(s, text), "PaypalOauth")
@@ -134,6 +136,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.NotEmpty(t, scanTypes(s, "DB=postgresql://app:fake@db.acme.io/app;password="+pw))
 	require.NotEmpty(t, scanTypes(s, "MONGO=mongodb://app:fake@h1.acme.io,h2.acme.io/app?password="+pw))
 	require.NotEmpty(t, scanTypes(s, "DB=postgresql://app:fake@db.acme.io/app,password="+pw))
+	require.NotEmpty(t, scanTypes(s, `DATABASE_URL=postgresql://app:fake@db.acme.io:5432/app\u003bpassword=`+pw))
+	require.NotEmpty(t, scanTypes(s, `DATABASE_URL=postgresql://app:fake@db.acme.io:5432/caf\xc3\xa9?password=`+pw))
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
 		[]byte(`{"output":"DB=postgresql:\/\/app:fake@db.acme.io\\bin?password=`+pw+`"}`)))
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
@@ -142,8 +146,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "invalid"},
 		[]byte("DB=postgresql://app:invalid@db/app\nADMIN_PASSWORD=invalid")))
 	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
-		[]byte("# this var is unused, see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none")))
-	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid"} {
+		[]byte("# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none")))
+	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "REDIS_PASS=invalid", "pwd: invalid", "-p invalid"} {
 		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "kafka://app:invalid@broker.acme.io:9092"},
 			[]byte("BROKER=kafka://app:invalid@broker.acme.io:9092\n"+other)), other)
 	}

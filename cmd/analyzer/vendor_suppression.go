@@ -282,11 +282,9 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if s > 0 && d[s-1] == ':' && e < len(d) && d[e] == '@' {
 			return true
 		}
-		// Elsewhere the word may sit in prose or a name, not under a credential label (password: fake, --password fake).
-		return s > 0 && isIdentByte(d[s-1]) || e < len(d) && isIdentByte(d[e]) ||
-			!classify.IsCredentialContext(labelSeparatorsToSpace(string(d[max(0, s-32):s])))
+		// Elsewhere only as part of a longer name (unusedHosts); standing alone it may be another password.
+		return s > 0 && isIdentByte(d[s-1]) || e < len(d) && isIdentByte(d[e])
 	}) {
-		// The word is also some other setting's password.
 		return false
 	}
 	slot := []byte(":" + pw + "@")
@@ -304,7 +302,10 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		}
 		off = end + len(slot)
 		// To the end of the connection string: hosts, path, ';' or '?' parameters.
-		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0 && !escapedBreak(data, j); j++ {
+		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0; j++ {
+			if data[j] == '\\' && j+1 < len(data) && strings.IndexByte("nrt", data[j+1]) >= 0 {
+				break // an escaped line break or tab ends it
+			}
 			if strings.IndexByte("@?;&#,", data[j]) >= 0 || data[j] == '\\' && (j+1 == len(data) || data[j+1] != '/') {
 				// A parameter or second login, or an escape that may encode one (\u003f).
 				return false
@@ -346,9 +347,19 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 		case ':':
 			continue
 		case '\\':
-			if bytes.HasPrefix(data[i:], []byte(`\u0040`)) {
+			// An escaped at sign (\u0040, \x40), however many times escaped.
+			k := i
+			for k < len(data) && data[k] == '\\' {
+				k++
+			}
+			if bytes.HasPrefix(data[k:], []byte("u0040")) || bytes.HasPrefix(data[k:], []byte("x40")) {
 				return true
 			}
+			if i == pos+n {
+				return false
+			}
+			i = k - 1
+			continue
 		case '/', '?', '#', ' ', '\t', '\r', '\n', '"', '\'', '`', '<', '>':
 			return false
 		}
