@@ -285,7 +285,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		}
 		// The host and path must carry nothing token-shaped either (a webhook or bot token).
 		for _, seg := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/:.-_", r) }) {
-			if len(seg) > 24 || strings.ContainsAny(seg, "0123456789") && strings.Trim(seg, "0123456789") != "" {
+			if len(seg) > 24 || strings.ToLower(seg) != seg || strings.ContainsAny(seg, "0123456789") && strings.Trim(seg, "0123456789") != "" {
 				return false
 			}
 		}
