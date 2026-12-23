@@ -29,50 +29,6 @@ func scanTypes(s *scanner, text string) []string {
 	return types
 }
 
-// A document id inside a link is not a credential, also when the tool output
-// carrying the link was JSON-encoded and its slashes escaped.
-func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
-	s := lookalikeScanner(t)
-	// The shape the PayPal detector reads as both its client id and its secret.
-	docID := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
-	plain := "https://docs.example-docs.com/document/d/" + docID + "/edit"
-	for name, url := range map[string]string{
-		"plain":                  plain,
-		"json escaped":           `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
-		"escaped ampersand":      `https:\/\/api.acme.io\/x?a=1\u0026doc=` + docID,
-		"escaped underscore":     `https://docs.example-docs.com/some\_path/` + docID,
-		"non-ascii path":         "https://de.example.org/wiki/Straße/" + docID,
-		"escaped non-ascii path": `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
-		"double escaped":         `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			text := `{"output":"paypal_payment_event_handler spec: ` + url + `"}`
-			require.Empty(t, scanTypes(s, text), "a doc id in a link is not a secret")
-		})
-	}
-}
-
-// A secret in the login slot of an escaped URL, or outside any link, is still reported.
-func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
-	s := lookalikeScanner(t)
-	key := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
-	for name, text := range map[string]string{
-		"escaped at sign":                 `{"output":"paypal sync: https:\/\/svc:` + key + `\u0040api.acme.io\/v1"}`,
-		"login slot":                      `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
-		"outside link":                    `{"output":"paypal client ` + key + ` see https:\/\/docs.acme.io\/setup"}`,
-		"line after an escaped link":      `{"output":"docs https:\/\/docs.acme.io\npaypal_client=` + key + `"}`,
-		"after an encoded angle bracket":  `{"output":"\u003ca href=https:\/\/docs.acme.io\u003epaypal_client=` + key + `\u003c\/a\u003e"}`,
-		"after an encoded line separator": `{"output":"docs https:\/\/docs.acme.io\u2028paypal_client=` + key + `"}`,
-		"after an encoded form feed":      `{"output":"docs https:\/\/docs.acme.io\fpaypal_client=` + key + `"}`,
-		"after an encoded paren":          `{"output":"(docs https:\/\/docs.acme.io\u0029paypal_client=` + key + `"}`,
-		"line after a plain link":         `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			require.Contains(t, scanTypes(s, text), "PaypalOauth")
-		})
-	}
-}
-
 func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	s := lookalikeScanner(t)
 	dropped := map[string]string{

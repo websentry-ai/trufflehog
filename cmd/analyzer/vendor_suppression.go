@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"strconv"
 	"strings"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
@@ -252,11 +251,11 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 
 // plainLoginUsers reports that every "//user:pw@" login holding pw has a short
 // lowercase username, so a token in the username slot is never hidden by a
-// dummy password beside it.
+// dummy password beside it. Past 32 logins it gives up and the finding stays.
 func plainLoginUsers(data []byte, pw string) bool {
 	slot := []byte(":" + pw + "@")
 	found := false
-	for off := 0; ; {
+	for off, n := 0, 0; n < 32; n++ {
 		i := bytes.Index(data[off:], slot)
 		if i < 0 {
 			return found
@@ -275,6 +274,7 @@ func plainLoginUsers(data []byte, pw string) bool {
 		found = true
 		off = end + len(slot)
 	}
+	return false
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.
@@ -285,9 +285,6 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 			return true
 		case ':':
 			continue
-		case '\\':
-			// In a JSON string the '@' may be written \u0040.
-			return bytes.HasPrefix(data[i:], []byte(`\u0040`))
 		case '/', '?', '#', ' ', '\t', '\r', '\n', '"', '\'', '`', '<', '>':
 			return false
 		}
@@ -298,39 +295,11 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 	return false
 }
 
-const urlDelimiters = " \t\r\n\"'`<>()[]{},;|"
-
-// isURLByte allows non-ASCII bytes, which links carry in their paths (Straße).
-func isURLByte(c byte) bool { return c > 0x20 && c != 0x7f && strings.IndexByte(urlDelimiters, c) < 0 }
-
-// unicodeSpaces are the encoded line and space separators beyond ASCII.
-var unicodeSpaces = map[uint64]bool{0x85: true, 0xa0: true, 0x2028: true, 0x2029: true, 0x3000: true}
-
-// inHTTPURL also reads links written inside JSON strings (https:\/\/). Walking
-// back, it passes only escapes that stand for a URL character; any other escape,
-// such as an encoded line break or bracket, ends the link.
 func inHTTPURL(data []byte, pos int) bool {
 	start := pos
-	for start > 0 && isURLByte(data[start-1]) {
-		if start >= 6 && data[start-6] == '\\' && data[start-5] == 'u' {
-			cp, err := strconv.ParseUint(string(data[start-4:start]), 16, 16)
-			if err == nil {
-				if unicodeSpaces[cp] || cp < 0x80 && !isURLByte(byte(cp)) {
-					break
-				}
-				start -= 6
-				continue
-			}
-		}
-		if start >= 2 && data[start-2] == '\\' {
-			if strings.IndexByte(`/\_-`, data[start-1]) < 0 {
-				break
-			}
-			start -= 2
-			continue
-		}
+	for start > 0 && !strings.ContainsRune(" \t\r\n\"'`<>()[]{},;|", rune(data[start-1])) {
 		start--
 	}
-	prefix := strings.ToLower(strings.ReplaceAll(string(data[start:pos]), "\\", ""))
+	prefix := strings.ToLower(string(data[start:pos]))
 	return strings.Contains(prefix, "http://") || strings.Contains(prefix, "https://")
 }
