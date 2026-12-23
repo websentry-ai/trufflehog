@@ -859,8 +859,8 @@ func IsDummyLogin(v string) bool {
 func IsLocalDummyLogin(user, pw, afterAt string) bool {
 	word := strings.TrimRight(strings.ToLower(pw), "0123456789")
 	return isLocalHost(afterAt) && plainRest.MatchString(afterAt) && !strings.Contains(afterAt, "host=") && !strings.Contains(afterAt, "hostaddr=") && (strings.EqualFold(pw, user) || (word != "" && strings.EqualFold(word, user)) || localWords.MatchString(word) || localDummyPasswords[word] || placeholderPasswords[word] ||
-		// "R7mQ-mock-K9vT2z" is random, not words.
-		(!strings.ContainsAny(word, "0123456789") && slices.ContainsFunc(strings.FieldsFunc(word, isWordBreak), func(w string) bool { return localDummyWords[w] })))
+		// "R7mQ-mock-K9vT2z" and "Qv!mZ~nR-mock-Tx" are random, not words.
+		(!strings.ContainsAny(word, "0123456789!#$%&*+~^") && slices.ContainsFunc(strings.FieldsFunc(word, isWordBreak), func(w string) bool { return localDummyWords[w] })))
 }
 
 // plainRest is the rest of an ordinary database URL: "localhost:5432/app?sslmode=disable".

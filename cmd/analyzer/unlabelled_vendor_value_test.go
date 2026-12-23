@@ -246,6 +246,8 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"HONEYCOMB_TENANT_SECRET=" + hex32,
 		"api_keys:  # production\n  grafana: from-env\n  honeycomb: " + hex32,
 		"# box\ncurl -s -u jo.doe@acme.io:" + mix32 + " https://api.box.com",
+		"# box\nrequests.get(url, auth=(EMAIL, \"" + mix32 + "\"))",
+		"# box\nauth = HTTPBasicAuth(user, '" + mix32 + "'))",
 	} {
 		assert.NotEmpty(t, scanVendors(t, doc), doc)
 	}
@@ -382,6 +384,7 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"mysql://app:test1234@127.db.acme.io:3306/app",
 		"postgres://admin:admin@prod-db.acme.io:5432/app",
 		"mysql://app:R7mQ-mock-K9vT2z@127.0.0.1:3306/app",
+		"mysql://app:Qv!mZ~nR-mock-Tx!wB~fD@127.0.0.1:3306/app",
 	} {
 		assert.NotEmpty(t, scanVendors(t, doc), doc)
 	}

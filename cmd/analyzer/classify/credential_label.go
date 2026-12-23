@@ -22,6 +22,8 @@ var (
 	// curlUser is the login slot of curl, where a key is the user or its password:
 	// `-u `, `-u jo@acme.io:`.
 	curlUser = regexp.MustCompile(`\bcurl\s(?:(?:[^\n]|\\\n)*\s)?(?:-u|--user)[\s=]*["']?(?:[^\s:"']+:)?$`)
+	// basicAuth is the password slot of an HTTP client: `auth=(user, "<key>")`, `HTTPBasicAuth(user, "<key>")`.
+	basicAuth = regexp.MustCompile(`(?i)\b(?:auth\s*=\s*|\w*BasicAuth)\([^()\n,]+,\s*["']$`)
 	// purpose says what a key is for: "the api key for my project: ", "the key for honeycomb is ".
 	purpose = regexp.MustCompile(`(?i)\sfor (?:(?:the|this|my|our|your) )?[\w -]{1,30}(?::| is)\s*$`)
 	// earlierEntries stand between a list's name and one of its values: `"api_keys": ["env", "`.
@@ -124,7 +126,7 @@ func HasCredentialLabel(before string) bool {
 	if loc := stringPrefix.FindStringIndex(before); loc != nil {
 		before = before[:loc[0]+1]
 	}
-	if curlUser.MatchString(before) {
+	if curlUser.MatchString(before) || basicAuth.MatchString(before) {
 		return true
 	}
 	if inPath.MatchString(before) || pinned.MatchString(before) || (cacheEntry.MatchString(before) && !apiKey.MatchString(before)) {
