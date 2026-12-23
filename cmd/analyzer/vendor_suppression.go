@@ -277,19 +277,16 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 	if !classify.IsUnusedPassword(pw) {
 		return false
 	}
-	if pw == f.raw && !allOccurrences(data, pw, func(d []byte, s int) bool {
+	if !allOccurrences(data, pw, func(d []byte, s int) bool {
 		e := s + len(pw)
 		if s > 0 && d[s-1] == ':' && e < len(d) && d[e] == '@' {
 			return true
 		}
-		// Elsewhere the word may appear in prose or a name, not as a value (= unused, : "unused").
-		i := s
-		for i > 0 && strings.IndexByte(" \t\"'\\", d[i-1]) >= 0 {
-			i--
-		}
-		return i == 0 || d[i-1] != '=' && d[i-1] != ':' || s > 0 && isIdentByte(d[s-1]) || e < len(d) && isIdentByte(d[e])
+		// Elsewhere the word may sit in prose or a name, not under a credential label (password: fake, --password fake).
+		return s > 0 && isIdentByte(d[s-1]) || e < len(d) && isIdentByte(d[e]) ||
+			!classify.IsCredentialContext(labelSeparatorsToSpace(string(d[max(0, s-32):s])))
 	}) {
-		// A bare password must not also be some other setting's value.
+		// The word is also some other setting's password.
 		return false
 	}
 	slot := []byte(":" + pw + "@")
@@ -348,6 +345,10 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 			return true
 		case ':':
 			continue
+		case '\\':
+			if bytes.HasPrefix(data[i:], []byte(`\u0040`)) {
+				return true
+			}
 		case '/', '?', '#', ' ', '\t', '\r', '\n', '"', '\'', '`', '<', '>':
 			return false
 		}
