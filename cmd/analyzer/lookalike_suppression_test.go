@@ -47,6 +47,7 @@ func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
 		"escaped non-ascii path":   `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
 		"long link, escape near":   "https://cdn.acme.io/f?sig=" + strings.Repeat("ab", 1600) + "&paypal_doc=" + docID + `\"`,
 		"long link, newline after": `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + "&paypal_doc=" + docID + `\n`,
+		"long link, escape before": `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\u0026paypal_doc=` + docID,
 		"shell-escaped query":      `curl https://api.acme.io/x\?a=1\&doc=` + docID,
 	} {
 		t.Run(name, func(t *testing.T) {

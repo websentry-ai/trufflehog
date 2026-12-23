@@ -361,6 +361,11 @@ func unescapedAround(data []byte, pos, n int) (out []byte, at int, ok bool) {
 	if endsInEscape(before) {
 		return nil, 0, false
 	}
+	if cut && bytes.IndexFunc(before, isLinkDelimiter) < 0 && !bytes.Contains(bytes.ToLower(before), []byte("http")) {
+		// The decoded run is one unbroken stretch of link whose scheme lies
+		// further back: fall back to the plain scan.
+		return data, pos, true
+	}
 	out = make([]byte, 0, len(before)+n+len(after))
 	out = append(append(append(out, before...), data[pos:pos+n]...), after...)
 	return out, len(before), true
