@@ -290,7 +290,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return false
 		}
 		off = end + len(slot)
-		for j := off; j < len(data) && !isLinkDelimiterByte(data[j]); j++ {
+		// To the end of the connection string: hosts, path, ';' or '?' parameters.
+		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0; j++ {
 			if strings.IndexByte("@?;&#", data[j]) >= 0 {
 				return false
 			}

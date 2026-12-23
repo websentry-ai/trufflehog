@@ -123,6 +123,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A real password in a query the detector cut off is kept.
 	require.NotEmpty(t, scanTypes(s, "DATABASE_URL=postgresql://app:fake@db.acme.io:5432/app?sslmode=require&password="+pw))
 	require.NotEmpty(t, scanTypes(s, "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0?password="+pw))
+	require.NotEmpty(t, scanTypes(s, "DB=postgresql://app:fake@db.acme.io/app;password="+pw))
+	require.NotEmpty(t, scanTypes(s, "MONGO=mongodb://app:fake@h1.acme.io,h2.acme.io/app?password="+pw))
 	// A password that runs on past an unencoded '@' is kept.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@"+pw+"@ci.acme.io/hook"))
 	// A random letters-only username is kept.
