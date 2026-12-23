@@ -298,8 +298,9 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		}
 		off = end + len(slot)
 		// To the end of the connection string: hosts, path, ';' or '?' parameters.
-		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0 && !escapedControl(data, j); j++ {
-			if strings.IndexByte("@?;&#", data[j]) >= 0 {
+		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0 && !escapedBreak(data, j); j++ {
+			if strings.IndexByte("@?;&#", data[j]) >= 0 || data[j] == '\\' && j+1 < len(data) && strings.IndexByte("ux", data[j+1]) >= 0 {
+				// A parameter or second login, possibly encoded (\u003f).
 				return false
 			}
 		}
@@ -308,9 +309,25 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 	return false
 }
 
-// escapedControl reports an escaped line break, tab or similar control character (\n, \t, ...) at i.
-func escapedControl(data []byte, i int) bool {
-	return i+1 < len(data) && data[i] == '\\' && strings.IndexByte("nrtbfv0", data[i+1]) >= 0
+// escapedBreak reports an escape at i that encodes a line break, space or other link delimiter (\n, \u2003, \x0a).
+func escapedBreak(data []byte, i int) bool {
+	if i+1 >= len(data) || data[i] != '\\' {
+		return false
+	}
+	if strings.IndexByte("nrtbfv0", data[i+1]) >= 0 {
+		return true
+	}
+	n := 4
+	if data[i+1] == 'x' {
+		n = 2
+	} else if data[i+1] != 'u' {
+		return false
+	}
+	if i+2+n > len(data) {
+		return false
+	}
+	v, err := strconv.ParseUint(string(data[i+2:i+2+n]), 16, 32)
+	return err == nil && isLinkDelimiter(rune(v))
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.
@@ -473,8 +490,8 @@ func inHTTPURL(data []byte, pos int) bool {
 	start := pos
 	for start > 0 {
 		r, size := utf8.DecodeLastRune(data[:start])
-		if isLinkDelimiter(r) || start >= 2 && escapedControl(data, start-2) {
-			// An escaped control character (\n) is a line break left encoded.
+		if isLinkDelimiter(r) || r == '\\' && escapedBreak(data, start-1) {
+			// An escaped break (\n, \u2003) is a delimiter left encoded.
 			break
 		}
 		start -= size

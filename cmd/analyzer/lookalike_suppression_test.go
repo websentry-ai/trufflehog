@@ -78,6 +78,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"encoded vertical tab": `{"output":"docs ` + link + `\vpaypal_client=` + key + `"}`,
 		"encoded nul":          `{"output":"docs ` + link + `\0paypal_client=` + key + `"}`,
 		"far encoded newline":  `{"output":"docs https://docs.acme.io\n` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
+		"far encoded em space": `{"output":"docs https://docs.acme.io\u2003` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
 		"plain link newline":   `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -134,6 +135,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		[]byte(`{"output":"DATABASE_URL=postgresql:\/\/app:unused@localhost:5432\/app\n# cache\nREDIS_URL=redis:\/\/cache:6379"}`)))
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
 		[]byte(`{"output":"DATABASE_URL=postgresql:\/\/app:unused@db\/app?password=`+fakePassword(32, 9)+`"}`)))
+	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
+		[]byte(`{"output":"DATABASE_URL=postgresql:\/\/app:unused@db\/app\u003fpassword=`+fakePassword(32, 9)+`"}`)))
 	// A password that runs on past an unencoded '@' is kept.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@"+pw+"@ci.acme.io/hook"))
 	// A random letters-only username is kept.
