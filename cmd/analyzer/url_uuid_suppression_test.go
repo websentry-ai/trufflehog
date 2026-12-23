@@ -54,6 +54,7 @@ func TestGenericDetectorsSkipInURLAndUUID(t *testing.T) {
 		{"generic secret in url", customdetectors.GenericSecretName, secret, "https://example.com/x?token=" + secret, true},
 		{"generic uuid", customdetectors.GenericSecretName, uuid, "token=" + uuid, true},
 		{"entropy outside url", customdetectors.EntropyName, secret, "key " + secret, false},
+		{"generic secret in escaped link", customdetectors.GenericSecretName, secret, `{"output":"curl https:\/\/x.example\/hooks\/123\/` + secret + `"}`, false},
 		{"connection uri is the finding", customdetectors.DBConnectionURIName, "postgres://u:" + secret + "@h/db", "postgres://u:" + secret + "@h/db", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -124,7 +124,12 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 	botID, _, paired := strings.Cut(f.raw, ":")
 	paired = paired && botID != "" && strings.Trim(botID, "0123456789") == ""
 	if !strings.Contains(f.raw, "://") && !paired && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
-		u, at, ok := unescapedAround(d, s, len(f.raw))
+		u, at, ok := d, s, true
+		if !isGenericDetectorName(f.EntityType) {
+			// A vendor match has a fixed shape beside its keyword, so a link that only decoding
+			// reveals is read as a link; an arbitrary generic token keeps the raw reading.
+			u, at, ok = unescapedAround(d, s, len(f.raw))
+		}
 		// In a link only decoding reveals, a query value (?auth=, ?sig=) stays reported as before; only path parts are dropped.
 		queryValue := ok && bytes.IndexByte(u[:at], '?') >= 0 && !inHTTPURL(d, s)
 		return ok && !queryValue && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw)) || digestAt(d, s)
