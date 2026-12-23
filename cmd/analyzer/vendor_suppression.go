@@ -308,8 +308,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		off = end + len(slot)
 		// To the end of the connection string: hosts, path, ';' or '?' parameters.
 		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0 && !escapedBreak(data, j); j++ {
-			if strings.IndexByte("@?;&#,", data[j]) >= 0 || data[j] == '\\' && j+1 < len(data) && strings.IndexByte("ux", data[j+1]) >= 0 {
-				// A parameter or second login, possibly encoded (\u003f).
+			if strings.IndexByte("@?;&#,", data[j]) >= 0 || data[j] == '\\' && (j+1 == len(data) || data[j+1] != '/') {
+				// A parameter or second login, or an escape that may encode one (\u003f).
 				return false
 			}
 		}
@@ -322,14 +322,6 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 // or a byte of a UTF-8 sequence that may encode one.
 func escapedBreak(data []byte, i int) bool {
 	if i+1 >= len(data) || data[i] != '\\' {
-		return false
-	}
-	k := i
-	for k > 0 && data[k-1] == '\\' {
-		k--
-	}
-	if (i-k)%2 == 1 {
-		// The backslash is itself escaped (\\n is a backslash and an n).
 		return false
 	}
 	if strings.IndexByte("nrtbfv0", data[i+1]) >= 0 {
