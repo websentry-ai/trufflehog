@@ -210,6 +210,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))
 		require.False(t, got, c[2])
 	}
+	// Other rules keep ordinary camelCase names (cacheKey, i18nKey) as names.
+	require.False(t, credentialSuffixLabeled([]byte(`{"cacheKey": "eks-use1-dev-gen-a"}`), "eks-use1-dev-gen-a"))
 }
 
 func TestLookalike_FilePathIsNotASecret(t *testing.T) {

@@ -35,14 +35,17 @@ type vendorRule struct {
 	// Rules whose shape is decisively non-secret (code fragments, benign conn
 	// strings, placeholder URIs) are unconditional.
 	vetoable bool
+	// nameShaped rules match values that read as names, so a camelCase key
+	// label (tomorrowKey =, LicenseKey <value>) also vetoes them.
+	nameShaped bool
 }
 
 var vendorStructuralRules = map[string]vendorRule{
 	"JiraToken":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Atlassian":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Box":                                  {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true},
-	"TomorrowIO":                           {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true},
-	"MaxMindLicense":                       {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true},
+	"TomorrowIO":                           {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, nameShaped: true},
+	"MaxMindLicense":                       {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, nameShaped: true},
 	"Privacy":                              {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"Onesignal":                            {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"URI":                                  {match: classify.IsPlaceholderURI, reason: reasonVendorStructuralNoise},
@@ -179,7 +182,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if !rule.match(f.raw) {
 		return false, ""
 	}
-	if rule.vetoable && credentialVetoed(data, f.raw) {
+	if rule.vetoable && (credentialVetoed(data, f.raw) || rule.nameShaped && labelledBy(data, f.raw, classify.IsCamelKeyLabel)) {
 		return false, ""
 	}
 	return true, rule.reason
@@ -192,10 +195,15 @@ func credentialVetoed(data []byte, raw string) bool {
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a
-// credential-suffix label (privacy_key=, lithic_token:, tomorrowKey =) that the standalone-word
+// credential-suffix label (privacy_key=, lithic_token:) that the standalone-word
 // credential checks miss. Used to keep vendor UUID findings that are labelled as
 // a real key.
 func credentialSuffixLabeled(data []byte, raw string) bool {
+	return labelledBy(data, raw, classify.IsCredentialSuffixLabel)
+}
+
+// labelledBy reports whether any occurrence of raw follows a label isLabel matches.
+func labelledBy(data []byte, raw string, isLabel func(before string) bool) bool {
 	rb := []byte(raw)
 	if len(rb) == 0 {
 		return false
@@ -210,7 +218,7 @@ func credentialSuffixLabeled(data []byte, raw string) bool {
 		if lo < 0 {
 			lo = 0
 		}
-		if before := string(data[lo:pos]); classify.IsCredentialSuffixLabel(before) || classify.IsCamelKeyLabel(before) {
+		if isLabel(string(data[lo:pos])) {
 			return true
 		}
 		off = pos + 1
