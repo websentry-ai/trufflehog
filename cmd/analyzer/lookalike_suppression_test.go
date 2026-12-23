@@ -46,8 +46,8 @@ func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
 		"escaped cyrillic path":     `https:\/\/ru.example.org\/wiki\/Рынок\/` + docID,
 		"escaped non-ascii path":    `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
 		"long link, escape near":    "https://cdn.acme.io/f?sig=" + strings.Repeat("ab", 1600) + "&paypal_doc=" + docID + `\"`,
-		"long link, newline after":  `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + "&paypal_doc=" + docID + `\n`,
-		"long link, escape before":  `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\u0026paypal_doc=` + docID,
+		"long link, newline after":  `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 1900) + "&paypal_doc=" + docID + `\n`,
+		"long link, escape before":  `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 1900) + `\u0026paypal_doc=` + docID,
 		"after a link with a query": `https:\/\/a.io\/?x=1\nhttps:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
 		"shell-escaped query":       `curl https://api.acme.io/x\?a=1\&doc=` + docID,
 	} {
@@ -96,6 +96,9 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"far unicode escape":                 `docs https://docs.acme.io\U00002028` + strings.Repeat("ab", 2100) + `paypal_client=` + key,
 		"far encoded em space":               `{"output":"docs https://docs.acme.io\u2003` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
 		"plain link newline":                 `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
+		"cjk full stop":                      `{"output":"参见 ` + link + `\/setup。PayPal密钥：` + key + `"}`,
+		"plain cjk full stop":                "参见 https://docs.acme.io/setup。PayPal密钥：" + key,
+		"past the link scan limit":           "https://cdn.acme.io/f/" + strings.Repeat("ab", 2100) + "/paypal/" + key,
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Contains(t, scanTypes(s, text), "PaypalOauth")

@@ -545,14 +545,15 @@ const maxLinkRun = 4096
 func isLinkDelimiterByte(b byte) bool { return b < 0x80 && isLinkDelimiter(rune(b)) }
 
 // isLinkDelimiter is a character a link cannot contain: a control, invisible
-// format or space character, a quote, or a bracket or separator around it.
+// format or space character, a quote, a bracket or separator around it, or
+// non-ASCII punctuation (。，：) that ends a link in CJK text.
 func isLinkDelimiter(r rune) bool {
-	return r <= 0x20 || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
+	return r <= 0x20 || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && (unicode.IsSpace(r) || unicode.IsPunct(r))
 }
 
 func inHTTPURL(data []byte, pos int) bool {
 	start := pos
-	for start > 0 {
+	for start > 0 && pos-start < maxLinkRun {
 		r, size := utf8.DecodeLastRune(data[:start])
 		if isLinkDelimiter(r) || r == '\\' && escapedBreak(data, start-1) {
 			// An escaped break (\n, \u2003) is a delimiter left encoded.
