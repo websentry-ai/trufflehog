@@ -37,18 +37,19 @@ func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
 	// The shape the PayPal detector reads as both its client id and its secret.
 	docID := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	for name, url := range map[string]string{
-		"plain":                    "https://docs.example-docs.com/document/d/" + docID + "/edit",
-		"json escaped":             `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
-		"double escaped":           `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
-		"escaped ampersand":        `https://api.acme.io/x?a=1\u0026doc=` + docID,
-		"non-ascii path":           "https://de.example.org/wiki/Straße/" + docID,
-		"escaped accented path":    `https:\/\/fr.example.org\/wiki\/Voilà\/` + docID,
-		"escaped cyrillic path":    `https:\/\/ru.example.org\/wiki\/Рынок\/` + docID,
-		"escaped non-ascii path":   `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
-		"long link, escape near":   "https://cdn.acme.io/f?sig=" + strings.Repeat("ab", 1600) + "&paypal_doc=" + docID + `\"`,
-		"long link, newline after": `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + "&paypal_doc=" + docID + `\n`,
-		"long link, escape before": `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\u0026paypal_doc=` + docID,
-		"shell-escaped query":      `curl https://api.acme.io/x\?a=1\&doc=` + docID,
+		"plain":                     "https://docs.example-docs.com/document/d/" + docID + "/edit",
+		"json escaped":              `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
+		"double escaped":            `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
+		"escaped ampersand":         `https://api.acme.io/x?a=1\u0026doc=` + docID,
+		"non-ascii path":            "https://de.example.org/wiki/Straße/" + docID,
+		"escaped accented path":     `https:\/\/fr.example.org\/wiki\/Voilà\/` + docID,
+		"escaped cyrillic path":     `https:\/\/ru.example.org\/wiki\/Рынок\/` + docID,
+		"escaped non-ascii path":    `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
+		"long link, escape near":    "https://cdn.acme.io/f?sig=" + strings.Repeat("ab", 1600) + "&paypal_doc=" + docID + `\"`,
+		"long link, newline after":  `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + "&paypal_doc=" + docID + `\n`,
+		"long link, escape before":  `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\u0026paypal_doc=` + docID,
+		"after a link with a query": `https:\/\/a.io\/?x=1\nhttps:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
+		"shell-escaped query":       `curl https://api.acme.io/x\?a=1\&doc=` + docID,
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := `{"output":"paypal_payment_event_handler spec: ` + url + `"}`
@@ -233,6 +234,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `const tomorrowAPIKey = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowToken := "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `'tomorrowSecret' => 'tomorrowClientName'`},
+		{"MaxMindLicense", "dbipCountryCodes", "MAXMIND_LICENSE=dbipCountryCodes"},
+		{"MaxMindLicense", "dbipCountryCodes", "maxmind_license: dbipCountryCodes"},
 		{"TomorrowIO", "tomorrowClientName", `{"output":"{\"tomorrowKey\": \"tomorrowClientName\"}"}`},
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind\nLicenseKey dbipCountryCodes"},
 	} {

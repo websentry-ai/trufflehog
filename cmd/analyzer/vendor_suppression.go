@@ -35,8 +35,8 @@ type vendorRule struct {
 	// Rules whose shape is decisively non-secret (code fragments, benign conn
 	// strings, placeholder URIs) are unconditional.
 	vetoable bool
-	// nameShaped rules match values that read as names, so a camelCase key
-	// label (tomorrowKey =, LicenseKey <value>) also vetoes them.
+	// nameShaped rules match values that read as names, so a key label in any
+	// case (tomorrowKey =, MAXMIND_LICENSE=) also vetoes them.
 	nameShaped bool
 }
 
@@ -130,13 +130,14 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 			// reveals is read as a link; an arbitrary generic token keeps the raw reading.
 			u, at, ok = unescapedAround(d, s, len(f.raw))
 		}
-		// In a link only decoding reveals, a parameter (?auth=, #access_token=) stays reported as before; only path parts are dropped.
-		link := u[:at]
-		if i := bytes.Index(link, []byte("://")); i >= 0 {
-			link = link[i+3:]
+		inLink := ok && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw))
+		if inLink && !inHTTPURL(d, s) {
+			// In a link only decoding reveals, a parameter (?auth=, #access_token=) stays reported as before; only path parts are dropped.
+			link := u[:at]
+			link = link[bytes.LastIndex(link, []byte("://"))+1:]
+			inLink = !bytes.ContainsAny(link, "?#&=")
 		}
-		queryValue := ok && bytes.ContainsAny(link, "?#&=") && !inHTTPURL(d, s)
-		return ok && !queryValue && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw)) || digestAt(d, s)
+		return inLink || digestAt(d, s)
 	}) {
 		return true, reasonVendorStructuralInURL
 	}
@@ -196,7 +197,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if !rule.match(f.raw) {
 		return false, ""
 	}
-	if rule.vetoable && (credentialVetoed(data, f.raw) || rule.nameShaped && labelledBy(data, f.raw, classify.IsCamelKeyLabel)) {
+	if rule.vetoable && (credentialVetoed(data, f.raw) || rule.nameShaped && labelledBy(data, f.raw, classify.IsKeyLabel)) {
 		return false, ""
 	}
 	return true, rule.reason
