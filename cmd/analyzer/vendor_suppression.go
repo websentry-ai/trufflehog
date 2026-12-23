@@ -308,7 +308,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		off = end + len(slot)
 		// To the end of the connection string: hosts, path, ';' or '?' parameters.
 		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0 && !escapedBreak(data, j); j++ {
-			if strings.IndexByte("@?;&#", data[j]) >= 0 || data[j] == '\\' && j+1 < len(data) && strings.IndexByte("ux", data[j+1]) >= 0 {
+			if strings.IndexByte("@?;&#,", data[j]) >= 0 || data[j] == '\\' && j+1 < len(data) && strings.IndexByte("ux", data[j+1]) >= 0 {
 				// A parameter or second login, possibly encoded (\u003f).
 				return false
 			}

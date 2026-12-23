@@ -941,7 +941,7 @@ func IsPlainUsername(v string) bool {
 			return false
 		}
 	}
-	if digits > 2 {
+	if digits > 2 || len(v) > 8 && strings.Trim(v, "0123456789abcdef") == "" {
 		return false
 	}
 	for _, w := range strings.FieldsFunc(v, func(r rune) bool { return r < 'a' || r > 'z' }) {

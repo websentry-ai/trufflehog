@@ -127,6 +127,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.NotEmpty(t, scanTypes(s, "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0?password="+pw))
 	require.NotEmpty(t, scanTypes(s, "DB=postgresql://app:fake@db.acme.io/app;password="+pw))
 	require.NotEmpty(t, scanTypes(s, "MONGO=mongodb://app:fake@h1.acme.io,h2.acme.io/app?password="+pw))
+	require.NotEmpty(t, scanTypes(s, "DB=postgresql://app:fake@db.acme.io/app,password="+pw))
 	// The same word as a bare password elsewhere is kept.
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "invalid"},
 		[]byte("DB=postgresql://app:invalid@db/app\nADMIN_PASSWORD=invalid")))
@@ -218,7 +219,7 @@ func TestEndsInEscape(t *testing.T) {
 func TestIsPlainUsername(t *testing.T) {
 	for v, want := range map[string]bool{
 		"app": true, "svc": true, "studio": true, "deploy-bot": true, "user1": true, "app_user": true,
-		"": false, "a1b2c3d4e5f6": false, "kqzrtwxmplnb": false, "Admin": false, "averylongusername": false,
+		"": false, "a1b2c3d4e5f6": false, "kqzrtwxmplnb": false, "deadbeefcafe": false, "facade": true, "Admin": false, "averylongusername": false,
 	} {
 		require.Equal(t, want, classify.IsPlainUsername(v), v)
 	}
