@@ -67,6 +67,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"long query, hex at sign":            `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\x40api.acme.io/v1`,
 		"long query, double escaped at sign": `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\\u0040api.acme.io/v1`,
 		"long query, escaped at sign":        `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\u0040api.acme.io/v1`,
+		"labelled query key":                 `{"output":"paypal curl https:\/\/api.acme.io\/v1\/orders?apikey=` + key + `"}`,
 		"escaped at sign":                    `{"output":"paypal sync: https:\/\/svc:` + key + `\u0040api.acme.io\/v1"}`,
 		"outside link":                       `{"output":"paypal client ` + key + ` see ` + link + `\/setup"}`,
 		"encoded newline":                    `{"output":"docs ` + link + `\npaypal_client=` + key + `"}`,
@@ -205,6 +206,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey := "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `'tomorrowKey' => 'tomorrowClientName'`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey: string = "tomorrowClientName"`},
+		{"TomorrowIO", "tomorrowClientName", `setTomorrowKey("tomorrowClientName")`},
+		{"MaxMindLicense", "dbipCountryCodes", `maxmindLicense = "dbipCountryCodes"`},
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind\nLicenseKey dbipCountryCodes"},
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))

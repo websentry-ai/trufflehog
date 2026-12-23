@@ -122,7 +122,9 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 	digestAt := digestAtFor(f.raw)
 	if !strings.Contains(f.raw, "://") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
 		u, at, ok := unescapedAround(d, s, len(f.raw))
-		return ok && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw)) || digestAt(d, s)
+		// A link read only by decoding tool output does not hide a labelled value (?apikey=).
+		labelled := ok && &u[0] != &d[0] && classify.IsCredentialAssignment(string(u[max(0, at-credentialContextWindow):at]))
+		return ok && !labelled && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw)) || digestAt(d, s)
 	}) {
 		return true, reasonVendorStructuralInURL
 	}
