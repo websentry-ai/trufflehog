@@ -319,14 +319,18 @@ func holdsKeyword(d detectors.Detector, raw string) bool {
 // clientSecretName is the name of an OAuth client's secret, right before its value.
 var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret\w*[\s"':=]*$`)
 
-// hashName names a commit or a checksum, right before its value: GITHUB_HEAD_SHA=.
-var hashName = regexp.MustCompile(`(?i)(?:sha\d*|commit|hash|revision|slug|digest)[\s"':=]*$`)
+// hashName names a commit, a checksum or a deploy, right before its value: GITHUB_HEAD_SHA=.
+var (
+	hashName = regexp.MustCompile(`(?i)(?:sha\d*|commit|hash|revision|slug|digest|ref|(?:trace|request|run|build|deploy(?:ment)?|install(?:ation)?)[\s_-]?id)[\s"':=]*$`)
+	// annotation is a note in brackets after a value: "- <key> (staging)".
+	annotation = regexp.MustCompile(`\([^()]*\)`)
+)
 
 // clientIDName and clientSecretValue find an OAuth pair whose detector reports the id alone
 // (Instamojo). Both names start the same: INSTAMOJO_CLIENT_ID, INSTAMOJO_CLIENT_SECRET.
 var (
-	clientIDName      = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*id(?:_(?:prod|live|test|stag|dev)[a-z]*)?[\s"':=]*$`)
-	clientSecretValue = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*secret(?:_(?:prod|live|test|stag|dev)[a-z]*)?[\s"':=]+[a-z0-9_-]{16}`)
+	clientIDName      = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*id(?:_(?:prod|live|test|stag|dev|qa|uat)[a-z]*)?[\s"':=]*$`)
+	clientSecretValue = regexp.MustCompile(`(?i)(\w*?)client[\s_-]*secret(?:_(?:prod|live|test|stag|dev|qa|uat)[a-z]*)?[\s"':=]+[a-z0-9_-]{16}`)
 )
 
 // markLabelled sets labelled on each vendor-word finding where some occurrence of its
@@ -435,7 +439,7 @@ func startsLine(before string) bool {
 func hasWords(after string) bool {
 	line, _, _ := strings.Cut(after[:min(len(after), 80)], "\n")
 	line, _, _ = strings.Cut(line, " # ") // a comment, not "#123"
-	return strings.ContainsFunc(line, unicode.IsLetter)
+	return strings.ContainsFunc(annotation.ReplaceAllString(line, ""), unicode.IsLetter)
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a

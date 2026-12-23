@@ -173,6 +173,7 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"honeycomb.apiKey.prod=" + hex32,
 		"honeycomb deploy --prod --auth " + hex32,
 		"honeycomb deploy --pass " + hex32,
+		"INSTAMOJO_CLIENT_ID_QA=" + mix32 + "Jk4Ls8Mn\nINSTAMOJO_CLIENT_SECRET_QA=" + strings.Repeat(mix32, 4),
 		"INSTAMOJO_CLIENT_ID_PROD=" + mix32 + "Jk4Ls8Mn\nINSTAMOJO_CLIENT_SECRET_PROD=" + strings.Repeat(mix32, 4),
 		"# freshdesk tickets\ncurl https://" + mix32[:20] + ":X@acme.freshdesk.com/api/v2/tickets",
 		"api_keys: {grafana: from-env, honeycomb: " + hex32 + "}",
@@ -250,6 +251,7 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"api_keys:\n  honeycomb:\n    production: " + hex32,
 		"api_keys:\n  honeycomb:\n    primary: " + hex32,
 		"honeycomb_api_keys: [vault, retired, " + hex32 + "]",
+		"Our honeycomb api keys:\n- " + hex40[:32] + " (honeycomb prod)\n- " + hex32 + " (honeycomb staging)",
 		"honeycomb_api_keys: # active\n  - " + hex32 + " # prod",
 		"curl https://hub-cloud.browserstack.com -u buildrunner:\"" + mix32[:20] + "\"",
 		"fastly.purge(key=\"" + mix32 + "\")",
@@ -323,6 +325,10 @@ func TestATokenOfItsOwnIsNoClientSecret(t *testing.T) {
 func TestACommitBesideAClientSecretIsNoClientID(t *testing.T) {
 	sha := hex40[:20]
 	doc := "GITHUB_HEAD_SHA=" + sha + "\nGITHUB_CLIENT_SECRET=" + hex32 + hex32[:8]
+	for _, r := range scanVendors(t, doc) {
+		require.NotEqual(t, sha, doc[r.Start:r.End])
+	}
+	doc = "GITHUB_DEPLOYMENT_REF=" + sha + "\nGITHUB_CLIENT_SECRET=" + hex32 + hex32[:8]
 	for _, r := range scanVendors(t, doc) {
 		require.NotEqual(t, sha, doc[r.Start:r.End])
 	}
@@ -438,6 +444,7 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 		"mysql://app:none@prod-db.acme.io:3306/app",
 		"mysql://app:test1234@127.db.acme.io:3306/app",
 		"postgres://admin:admin@prod-db.acme.io:5432/app",
+		"jdbc:postgresql://user:pass@prod-db.acme.io:5432/app?password=R7mQ-K9vT2z",
 		"mysql://app:R7mQ-mock-K9vT2z@127.0.0.1:3306/app",
 		"mysql://app:Qv!mZ~nR-mock-Tx!wB~fD@127.0.0.1:3306/app",
 	} {

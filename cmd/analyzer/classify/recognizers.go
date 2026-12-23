@@ -842,7 +842,8 @@ func IsPlaceholderURI(v string) bool {
 func IsDummyLogin(v string) bool {
 	_, rest, _ := strings.Cut(v, "://")
 	userinfo, host, ok := strings.Cut(rest, "@")
-	if !ok {
+	// "?password=" is the one that JDBC logs in with.
+	if !ok || strings.Contains(strings.ToLower(host), "password=") {
 		return false
 	}
 	user, pw, ok := strings.Cut(userinfo, ":")
