@@ -43,7 +43,7 @@ type vendorRule struct {
 var vendorStructuralRules = map[string]vendorRule{
 	"JiraToken":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Atlassian":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
-	"Box":                                  {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true},
+	"Box":                                  {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true, nameShaped: true},
 	"TomorrowIO":                           {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, nameShaped: true},
 	"MaxMindLicense":                       {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, nameShaped: true},
 	"Privacy":                              {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
@@ -120,7 +120,8 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 		return true, reasonVendorStructuralUUID
 	}
 	digestAt := digestAtFor(f.raw)
-	if !strings.Contains(f.raw, "://") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
+	// A value holding a colon pairs an id with a secret (123456:AA…, a URL); an id or digest never does.
+	if !strings.Contains(f.raw, ":") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
 		u, at, ok := unescapedAround(d, s, len(f.raw))
 		// In a link only decoding reveals, a query value (?auth=, ?sig=) stays reported as before; only path parts are dropped.
 		queryValue := ok && at > 0 && u[at-1] == '=' && !inHTTPURL(d, s)

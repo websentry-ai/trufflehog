@@ -98,6 +98,9 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 			require.Contains(t, scanTypes(s, text), "PaypalOauth")
 		})
 	}
+	// An id:secret token in a link path is not a document id.
+	bot := `{"output":"telegram https:\/\/api.telegram.org\/file\/5938472615:AAH` + fakePassword(32, 47) + `\/photo.jpg"}`
+	require.Contains(t, scanTypes(s, bot), "TelegramBotToken")
 }
 
 func TestLookalike_DummyDatabasePasswords(t *testing.T) {
@@ -225,6 +228,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey: string = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `setTomorrowKey("tomorrowClientName")`},
 		{"MaxMindLicense", "dbipCountryCodes", `maxmindLicense = "dbipCountryCodes"`},
+		{"Box", "tomorrowClientNameValue", `const boxKey = "tomorrowClientNameValue"`},
 		{"TomorrowIO", "tomorrowClientName", `{"output":"{\"tomorrowKey\": \"tomorrowClientName\"}"}`},
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind\nLicenseKey dbipCountryCodes"},
 	} {
