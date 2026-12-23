@@ -752,18 +752,15 @@ func isPlainSettingValue(key, val string) bool {
 	return false
 }
 
-// IsFilePath matches an absolute or home-relative path made of letter-only
-// names (/Users/jdoe/projects/app). A random key holds digits, so it never does.
+// IsFilePath matches an absolute or home-relative path whose every name is a
+// word (/Users/jdoe/projects/frontend-app). Random key text fails the word test.
 func IsFilePath(v string) bool {
-	if !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "~/") {
+	rest := strings.TrimPrefix(v, "~")
+	if !strings.HasPrefix(rest, "/") || strings.Count(rest, "/") < 3 {
 		return false
 	}
-	if strings.Count(v, "/") < 3 {
-		return false
-	}
-	for i := 0; i < len(v); i++ {
-		c := v[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '/' || c == '~' || c == '.' || c == '_' || c == '-') {
+	for _, w := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/._-", r) }) {
+		if !isPronounceableSeg(w) || strings.ToLower(w[1:]) != w[1:] {
 			return false
 		}
 	}
@@ -862,7 +859,7 @@ func IsPlaceholderURI(v string) bool {
 		return true
 	}
 	_, pw, ok := strings.Cut(userinfo, ":")
-	return ok && IsPlaceholderPassword(pw)
+	return ok && unusedPasswords[strings.ToLower(pw)]
 }
 
 var placeholderUserinfo = map[string]bool{
@@ -894,7 +891,7 @@ func IsPlaceholderBasicAuth(v string) bool {
 
 func IsPlaceholderPassword(v string) bool {
 	lower := strings.ToLower(v)
-	if placeholderPasswords[lower] {
+	if placeholderPasswords[lower] || unusedPasswords[lower] {
 		return true
 	}
 	for _, m := range []string{"your_", "your-", "change-me", "change_me", "do-not-use", "do_not_use"} {
@@ -923,8 +920,11 @@ var placeholderPasswords = map[string]bool{
 	"pass": true, "password": true, "passwd": true, "secret": true, "pass123": true,
 	"admin": true, "root": true, "guest": true, "changeme": true,
 	"postgres": true, "mysql": true, "anonymous": true, "tiger": true, "default": true, "test": true,
-	"unused": true, "fake": true, "invalid": true,
 }
+
+// unusedPasswords mark a login written never to work, such as a deliberately
+// unreachable test database URL. They count only as the whole password.
+var unusedPasswords = map[string]bool{"unused": true, "fake": true, "invalid": true}
 
 // IsAtlassianNoise matches only non-credential shapes for the Atlassian/JiraToken
 // built-in detectors: UUIDs and UUID fragments, mongo/hex object ids, all-lowercase

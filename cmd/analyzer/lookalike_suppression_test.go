@@ -51,8 +51,10 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 	s := lookalikeScanner(t)
 	key := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	for name, text := range map[string]string{
-		"login slot":   `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
-		"outside link": `{"output":"paypal client ` + key + ` see https:\/\/docs.acme.io\/setup"}`,
+		"login slot":                 `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
+		"outside link":               `{"output":"paypal client ` + key + ` see https:\/\/docs.acme.io\/setup"}`,
+		"line after an escaped link": `{"output":"docs https:\/\/docs.acme.io\npaypal_client=` + key + `"}`,
+		"line after a plain link":    `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Contains(t, scanTypes(s, text), "PaypalOauth")
@@ -83,6 +85,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 			require.NotEmpty(t, entitiesOver(t, s, text, pw))
 		})
 	}
+	// The URI rule takes only the never-working words, not weak defaults.
+	require.Contains(t, scanTypes(s, "API=https://deploy:admin@ci.acme.io/hook"), "URI")
 }
 
 // Class and field names next to a vendor keyword are not that vendor's key.
@@ -108,10 +112,11 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 
 func TestLookalike_AzureFilePathIsNotASecret(t *testing.T) {
 	for raw, want := range map[string]bool{
-		"/Users/jdoe/projects/frontend-app": true,
-		"~/work/checkout/service":           true,
-		"/aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq":   false,
-		"Abc@def*ghi;jkl:mno[pqr]stu^vwx1":  false,
+		"/Users/jdoe/projects/frontend-app":  true,
+		"~/work/checkout/service":            true,
+		"/aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq":    false,
+		"Abc@def*ghi;jkl:mno[pqr]stu^vwx1":   false,
+		"/QzkLm/PwrTfYhN/vXcJqAbDeFgHiJkLmN": false,
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "Azure", raw: raw}, []byte("azure "+raw))
 		require.Equal(t, want, got, raw)
