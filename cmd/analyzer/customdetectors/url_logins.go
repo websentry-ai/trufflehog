@@ -53,7 +53,8 @@ func hostsAfterLogin(rest []byte) []string {
 	}
 	hostList := urlLoginHosts.Find(rest)
 	after := rest[len(hostList):]
-	if len(hostList) == 0 || bytes.HasSuffix(hostList, []byte(".")) || bytes.HasSuffix(hostList, []byte("-")) ||
+	if len(hostList) == 0 || bytes.HasSuffix(hostList, []byte("-")) ||
+		(len(after) == 0 && bytes.HasSuffix(hostList, []byte("."))) ||
 		bytes.ContainsRune(after, '@') ||
 		containsAny(bytes.ToLower(after), hostOverrides) || containsAny(after, templateFragments) ||
 		(len(after) > 0 && !strings.ContainsRune(hostListEnders, rune(after[0]))) {

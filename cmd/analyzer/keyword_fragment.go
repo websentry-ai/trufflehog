@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"sort"
 	"strings"
 
 	regexp "github.com/wasilibs/go-re2"
@@ -16,11 +18,17 @@ const (
 	fragmentScanBudgetBytes     = 64 << 20
 )
 
-const secretLabelTail = `(?:\d*\b|[A-Z])`
+const (
+	secretLabelTail  = `(?:\d*\b|[A-Z])`
+	secretLabelNames = `tokens?|key|secret|pwd|pass(?:word|wd|phrase|code)?|auth|creds?|credentials?|authorization|psk|pat`
+)
 
 var secretLabelWord = regexp.MustCompile(
-	`(?:^|[^A-Za-z])(?i:tokens?|key|secret|pwd|pass(?:word|wd|phrase|code)?|auth|creds?|credentials?|authorization|psk|pat)` + secretLabelTail +
+	`(?:^|[^A-Za-z])(?i:` + secretLabelNames + `)` + secretLabelTail +
 		`|[a-z](?:Tokens?|Key|Secret|Pwd|Pass(?:word|wd|phrase|code)?|Auth|Creds?|Credentials?|Authorization)` + secretLabelTail)
+
+var trailingSecretLabel = regexp.MustCompile(
+	"^[ \t\"'`)\\]]*(?i:is|was|are|as)[ \t]+(?:[A-Za-z]+[ \t]+){0,3}?(?i:" + secretLabelNames + `)\b`)
 
 var quotedName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_\-]*$`)
 
@@ -66,7 +74,8 @@ func (d *documentFacts) everyUseIsAFragment(raw string, keywords []string) bool 
 		pos := off + i
 		off = pos + 1
 		before := d.data[max(0, pos-credentialContextWindow):pos]
-		if hasSecretLabel(before) || isAssigned(before) || inUserinfoAt(d.data, pos, len(raw)) {
+		if hasSecretLabel(before) || isAssigned(before) || inUserinfoAt(d.data, pos, len(raw)) ||
+			trailingSecretLabel.Match(d.data[pos+len(rb):min(len(d.data), pos+len(rb)+credentialContextWindow)]) {
 			return false
 		}
 		fragments, evidence := d.keywordUsesBefore(pos, keywords)
@@ -98,6 +107,47 @@ func (d *documentFacts) keywordUsesBefore(pos int, keywords []string) (fragments
 		}
 	}
 	return fragments, evidence
+}
+
+func (s *scanner) preferWholeKeywordVendors(ctx context.Context, findings []analyzeResult, data []byte) []analyzeResult {
+	if s.vendorMode != suppressionEnforce || len(findings) < 2 {
+		return findings
+	}
+	return factsFor(ctx, data).withoutOutrankedFragments(findings)
+}
+
+func (d *documentFacts) withoutOutrankedFragments(findings []analyzeResult) []analyzeResult {
+	order := make([]int, len(findings))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return findings[order[a]].Start < findings[order[b]].Start })
+	outranked := make([]bool, len(findings))
+	var open []int
+	for _, i := range order {
+		live := open[:0]
+		for _, j := range open {
+			if findings[j].End <= findings[i].Start {
+				continue
+			}
+			live = append(live, j)
+			outranked[i] = outranked[i] || d.outranks(findings[j], findings[i])
+			outranked[j] = outranked[j] || d.outranks(findings[i], findings[j])
+		}
+		open = append(live, i)
+	}
+	kept := make([]analyzeResult, 0, len(findings))
+	for i, f := range findings {
+		if !outranked[i] {
+			kept = append(kept, f)
+		}
+	}
+	return kept
+}
+
+func (d *documentFacts) outranks(winner, loser analyzeResult) bool {
+	return winner.EntityType != loser.EntityType && !isGenericDetectorName(winner.EntityType) &&
+		d.keywordOnlyInsideWords(loser.raw, loser.keywords) && !d.keywordOnlyInsideWords(winner.raw, winner.keywords)
 }
 
 func isInsideDictionaryWord(text, lower []byte, at, size int) bool {

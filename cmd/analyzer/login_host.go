@@ -21,7 +21,10 @@ const (
 	tableRuleChars      = "|-: \t\r\n"
 )
 
-const loginSlotPunctuation = "-._~%!$&'()*+="
+const (
+	loginSlotPunctuation = "-._~%!$&'()*+="
+	maxShortUserLen      = 3
+)
 
 var passwordLabel = regexp.MustCompile(`(?i)(?:pass\w*|pwd|pw)\b`)
 
@@ -157,8 +160,10 @@ func (d *documentFacts) markLabelledValues(after []byte) {
 	}
 }
 
-func isNotPasswordChar(r rune) bool {
-	return !(r < 0x80 && (isASCIILetter(byte(r)) || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-'))
+func isNotPasswordChar(r rune) bool { return !isPasswordChar(r) }
+
+func isPasswordChar(r rune) bool {
+	return r < 0x80 && (isASCIILetter(byte(r)) || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-')
 }
 
 func localPlaceholderPasswords(logins []customdetectors.URLLogin) (map[string]bool, map[string]int) {
@@ -194,8 +199,11 @@ func (d *documentFacts) isLocalPlaceholderLoginURL(raw string) bool {
 		return false
 	}
 	login := logins[0]
-	return (login.User == "" || classify.IsNaturalWords(login.User)) &&
-		isLocalPlaceholderLogin(login) && d.allLocalPlaceholders(login.Password)
+	return isPlainUser(login.User) && isLocalPlaceholderLogin(login) && d.allLocalPlaceholders(login.Password)
+}
+
+func isPlainUser(user string) bool {
+	return user == "" || classify.IsNaturalWords(user) || (len(user) <= maxShortUserLen && isLowercaseLetters(user))
 }
 
 func loginUserWords(user string) map[string]bool {
@@ -269,11 +277,15 @@ func withFindingSpans(ctx context.Context, findings []analyzeResult) context.Con
 
 func (d *documentFacts) overlapsAnotherDetector(f analyzeResult) bool {
 	for _, span := range d.spans {
-		if span.detector != f.EntityType && f.Start < span.end && span.start < f.End {
+		if span.overlapsOther(f) {
 			return true
 		}
 	}
 	return false
+}
+
+func (s findingSpan) overlapsOther(f analyzeResult) bool {
+	return s.detector != f.EntityType && f.Start < s.end && s.start < f.End
 }
 
 func factsFor(ctx context.Context, data []byte) *documentFacts {

@@ -294,7 +294,8 @@ func (s *scanner) scanText(ctx context.Context, data []byte, threshold float64) 
 			others = append(others, r)
 		}
 	}
-	kept := s.applySuppression(withFindingSpans(ctx, others), dedupeOverlapping(others), data, shapes)
+	spanned := withFindingSpans(ctx, others)
+	kept := s.applySuppression(spanned, dedupeOverlapping(s.preferWholeKeywordVendors(spanned, others, data)), data, shapes)
 	if len(logins) > 0 {
 		kept = placeLogins(kept, s.applySuppression(ctx, logins, data, shapes))
 	}

@@ -242,6 +242,33 @@ func TestVendorKeyword_AnotherVendorOnTheSameValueKeepsIt(t *testing.T) {
 	}
 }
 
+func TestVendorKeyword_WholeKeywordVendorTakesTheSharedValue(t *testing.T) {
+	token := "3a9f8e7d6c5b4a39281706f5e4d3c2b1"
+	text := "Our sandbox uses polygon.io with " + token + " for market data"
+	at := strings.Index(text, token)
+	box := analyzeResult{EntityType: "Box", Start: at, End: at + len(token), raw: token, keywords: []string{"box"}}
+	polygon := analyzeResult{EntityType: "Polygon", Start: at, End: at + len(token), raw: token, keywords: []string{"polygon"}}
+	for _, findings := range [][]analyzeResult{{box, polygon}, {polygon, box}} {
+		kept := (&documentFacts{data: []byte(text)}).withoutOutrankedFragments(findings)
+		require.Len(t, kept, 1)
+		require.Equal(t, "Polygon", kept[0].EntityType)
+	}
+}
+
+func TestVendorKeyword_LabelAfterTheValueKeepsIt(t *testing.T) {
+	token := fakePassword(32, 11)
+	for text, fragment := range map[string]bool{
+		"sandbox " + token + " is the token":                    false,
+		"the sandbox value " + token + " is our signing secret": false,
+		"sandbox `" + token + "` was the old api key":           false,
+		"sandbox/traces/" + token + " is the trace file":        true,
+		"sandbox/traces/" + token + ".json has the token count": true,
+	} {
+		facts := &documentFacts{data: []byte(text)}
+		require.Equal(t, fragment, facts.keywordOnlyInsideWords(token, []string{"box"}), text)
+	}
+}
+
 func TestSecretLabel_OrdinaryWordsAreNotLabels(t *testing.T) {
 	for _, before := range []string{"/sandbox/.run/paths/", "the sandbox keyboard ", "sandbox author ", "sandbox monkeys ", "sandbox/patches/"} {
 		require.False(t, hasSecretLabel([]byte(before)), before)
