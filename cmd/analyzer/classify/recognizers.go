@@ -854,12 +854,7 @@ func IsPlaceholderURI(v string) bool {
 	if at < 0 {
 		return false
 	}
-	userinfo := rest[:at]
-	if placeholderUserinfo[strings.ToLower(userinfo)] {
-		return true
-	}
-	_, pw, ok := strings.Cut(userinfo, ":")
-	return ok && unusedPasswords[strings.ToLower(pw)]
+	return placeholderUserinfo[strings.ToLower(rest[:at])]
 }
 
 var placeholderUserinfo = map[string]bool{
@@ -923,8 +918,8 @@ var placeholderPasswords = map[string]bool{
 }
 
 // unusedPasswords mark a login written never to work, such as a deliberately
-// unreachable test database URL. They count only as the whole password, and
-// only for URL logins: elsewhere a short word can be a real password.
+// unreachable test database URL. They count only as the whole password of a
+// URL login: elsewhere a short word can be a real password.
 var unusedPasswords = map[string]bool{"unused": true, "fake": true, "invalid": true}
 
 func IsUnusedPassword(v string) bool { return unusedPasswords[strings.ToLower(v)] }

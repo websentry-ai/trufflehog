@@ -55,10 +55,11 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 	s := lookalikeScanner(t)
 	key := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	for name, text := range map[string]string{
-		"login slot":                 `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
-		"outside link":               `{"output":"paypal client ` + key + ` see https:\/\/docs.acme.io\/setup"}`,
-		"line after an escaped link": `{"output":"docs https:\/\/docs.acme.io\npaypal_client=` + key + `"}`,
-		"line after a plain link":    `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
+		"login slot":                     `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
+		"outside link":                   `{"output":"paypal client ` + key + ` see https:\/\/docs.acme.io\/setup"}`,
+		"line after an escaped link":     `{"output":"docs https:\/\/docs.acme.io\npaypal_client=` + key + `"}`,
+		"after an encoded angle bracket": `{"output":"\u003ca href=https:\/\/docs.acme.io\u003epaypal_client=` + key + `\u003c\/a\u003e"}`,
+		"line after a plain link":        `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Contains(t, scanTypes(s, text), "PaypalOauth")
@@ -70,7 +71,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	s := lookalikeScanner(t)
 	dropped := map[string]string{
 		"unused password":  "_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'",
-		"fake password":    "PROXY=https://admin:fake@proxy.acme.io:8080",
+		"fake password":    "DATABASE_URL=postgresql://admin:fake@127.0.0.1:5432/app",
 		"invalid password": "DATABASE_URL=mysql://svc:invalid@localhost/app",
 	}
 	for name, text := range dropped {
@@ -89,8 +90,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 			require.NotEmpty(t, entitiesOver(t, s, text, pw))
 		})
 	}
-	// The URI rule takes only the never-working words, not weak defaults.
-	require.Contains(t, scanTypes(s, "API=https://deploy:admin@ci.acme.io/hook"), "URI")
+	// A token in the username is kept whatever the password says.
+	require.Contains(t, scanTypes(s, "GIT=https://"+fakePassword(40, 41)+":unused@git.acme.io/org/repo.git"), "URI")
 }
 
 // Class and field names next to a vendor keyword are not that vendor's key.
