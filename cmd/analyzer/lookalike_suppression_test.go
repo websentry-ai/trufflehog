@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 )
 
 func lookalikeScanner(t *testing.T) *scanner {
@@ -124,4 +126,11 @@ func TestLookalike_AzureFilePathIsNotASecret(t *testing.T) {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "Azure", raw: raw}, []byte("azure "+raw))
 		require.Equal(t, want, got, raw)
 	}
+}
+
+// The never-working words are for URL logins only; a registry password is kept.
+func TestLookalike_UnusedWordsStayOutOfBasicAuth(t *testing.T) {
+	auth := base64.StdEncoding.EncodeToString([]byte("deploy:fake"))
+	require.False(t, classify.IsPlaceholderBasicAuth(auth))
+	require.True(t, classify.IsUnusedPassword("Unused"))
 }

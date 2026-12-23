@@ -43,7 +43,7 @@ var vendorStructuralRules = map[string]vendorRule{
 	"Privacy":                              {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"Onesignal":                            {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"URI":                                  {match: classify.IsPlaceholderURI, reason: reasonVendorStructuralNoise},
-	customdetectors.URLLoginCredentialName: {match: classify.IsPlaceholderPassword, reason: reasonVendorStructuralNoise},
+	customdetectors.URLLoginCredentialName: {match: func(v string) bool { return classify.IsPlaceholderPassword(v) || classify.IsUnusedPassword(v) }, reason: reasonVendorStructuralNoise},
 	"Azure":                                {match: func(v string) bool { return classify.IsCodeLike(v) || classify.IsFilePath(v) }, reason: reasonVendorStructuralCode},
 	"JDBC":                                 {match: classify.IsNonSecretConnString, reason: reasonVendorStructuralConnString},
 	"Docker":                               {match: classify.IsPlaceholderBasicAuth, reason: reasonVendorStructuralNoise},

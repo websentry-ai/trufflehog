@@ -891,7 +891,7 @@ func IsPlaceholderBasicAuth(v string) bool {
 
 func IsPlaceholderPassword(v string) bool {
 	lower := strings.ToLower(v)
-	if placeholderPasswords[lower] || unusedPasswords[lower] {
+	if placeholderPasswords[lower] {
 		return true
 	}
 	for _, m := range []string{"your_", "your-", "change-me", "change_me", "do-not-use", "do_not_use"} {
@@ -923,8 +923,11 @@ var placeholderPasswords = map[string]bool{
 }
 
 // unusedPasswords mark a login written never to work, such as a deliberately
-// unreachable test database URL. They count only as the whole password.
+// unreachable test database URL. They count only as the whole password, and
+// only for URL logins: elsewhere a short word can be a real password.
 var unusedPasswords = map[string]bool{"unused": true, "fake": true, "invalid": true}
+
+func IsUnusedPassword(v string) bool { return unusedPasswords[strings.ToLower(v)] }
 
 // IsAtlassianNoise matches only non-credential shapes for the Atlassian/JiraToken
 // built-in detectors: UUIDs and UUID fragments, mongo/hex object ids, all-lowercase
