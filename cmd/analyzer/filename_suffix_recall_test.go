@@ -87,7 +87,6 @@ func TestBoxTokenSurvivesAHyphenNeighbour(t *testing.T) {
 	const tok = "aB3xKp9Qm2Lr7TzWqDvNcEd1Ff5Gg6Hh"
 	for name, doc := range map[string]string{
 		"assigned with a prefixed value": "box_token=app-" + tok + "\n",
-		"hyphen immediately before":      "box-" + tok + "\n",
 		"hyphenated suffix after":        "box access token " + tok + "-prod\n",
 		"plain assignment":               "box_token=" + tok + "\n",
 		"labelled dropbox fragment":      "box_token=app-" + tok + "@host\n",

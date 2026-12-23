@@ -3,6 +3,8 @@ package classify
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -826,20 +828,89 @@ func isLowerWordSeg(s string) bool {
 	return isPronounceableSeg(s)
 }
 
-// IsPlaceholderURI matches basic-auth URIs whose userinfo is a well-known dummy
-// credential pair (user:pass@host). It keys ONLY on the userinfo — never the host —
-// so real credentials embedded on a local/example host are not suppressed.
+// IsPlaceholderURI matches URIs whose userinfo is a well-known dummy pair, on any host,
+// and any other dummy login.
 func IsPlaceholderURI(v string) bool {
-	i := strings.Index(v, "://")
-	if i < 0 {
+	_, rest, _ := strings.Cut(v, "://")
+	userinfo, _, ok := strings.Cut(rest, "@")
+	return ok && (placeholderUserinfo[strings.ToLower(userinfo)] || IsDummyLogin(v))
+}
+
+// IsDummyLogin matches a URL login from documentation (user:pass@host) or whose password
+// says it is a placeholder, on any host. A weak password that a real server could have
+// (root:root@, app:app@, test1234) is a dummy only on a local host.
+func IsDummyLogin(v string) bool {
+	_, rest, _ := strings.Cut(v, "://")
+	userinfo, host, ok := strings.Cut(rest, "@")
+	// "?password=" is the one that JDBC logs in with.
+	if !ok || strings.Contains(strings.ToLower(host), "password=") {
 		return false
 	}
-	rest := v[i+3:]
-	at := strings.Index(rest, "@")
-	if at < 0 {
-		return false
+	user, pw, ok := strings.Cut(userinfo, ":")
+	if lower := strings.ToLower(userinfo); placeholderUserinfo[lower] && (strings.HasPrefix(lower, "user") || isLocalHost(host)) {
+		return true
 	}
-	return placeholderUserinfo[strings.ToLower(rest[:at])]
+	return ok && (SaysPlaceholder(pw) || IsLocalDummyLogin(user, pw, host))
+}
+
+// IsLocalDummyLogin matches the throwaway logins of a development database: the
+// user name repeated (app:app@localhost), or a password made of a word like "test1234"
+// or "fake". afterAt is the text after the "@"; one with unusual options is no dummy,
+// because "?hostaddr=10.2.0.7" is where a PostgreSQL URL really goes.
+func IsLocalDummyLogin(user, pw, afterAt string) bool {
+	word := strings.TrimRight(strings.ToLower(pw), "0123456789")
+	return isLocalHost(afterAt) && plainRest.MatchString(afterAt) && !strings.Contains(afterAt, "host=") && !strings.Contains(afterAt, "hostaddr=") && (strings.EqualFold(pw, user) || (word != "" && strings.EqualFold(word, user)) || localWords.MatchString(word) || localDummyPasswords[word] || placeholderPasswords[word] ||
+		// "R7mQ-mock-K9vT2z" and "Qv!mZ~nR-mock-Tx" are random, not words.
+		(!strings.ContainsAny(word, "0123456789!#$%&*+~^") && slices.ContainsFunc(strings.FieldsFunc(word, isWordBreak), func(w string) bool { return localDummyWords[w] })))
+}
+
+// plainRest is the rest of an ordinary database URL: "localhost:5432/app?sslmode=disable".
+var plainRest = regexp.MustCompile(`^[^/?]*(?:/[^?@:;|]*)?(?:\?[\w=&.-]*)?[,;:.)\]}]*$`)
+
+// localWords is a password made of the words of a development setup: "app_password", "my-secret-pw".
+var localWords = regexp.MustCompile(`^(?:(?:test|dev|local|my|root|user|admin|app|db|super|secret|postgres|mysql|mongo|redis|password|passwd|pass|pwd|pw|only)[-_.]?)+$`)
+
+func isWordBreak(r rune) bool { return r == '-' || r == '_' || r == '.' }
+
+var (
+	localDummyPasswords = map[string]bool{
+		"foo": true, "bar": true, "baz": true, "foobar": true, "dev": true, "local": true, "localdev": true,
+		"testpass": true, "testpassword": true, "devpass": true, "devpassword": true, "mypassword": true, "mysecretpassword": true,
+		"ignore": true, "none": true, "null": true, "nil": true, "undefined": true, "empty": true, "todo": true,
+	}
+	localDummyWords = map[string]bool{
+		"fake": true, "mock": true, "unused": true, "ignored": true, "invalid": true, "insecure": true, "notreal": true,
+	}
+	// This machine, or the name a compose file gives its container.
+	localHosts = map[string]bool{
+		"localhost": true, "0.0.0.0": true, "host.docker.internal": true, "db": true, "database": true, "postgres": true,
+		"postgresql": true, "pg": true, "mysql": true, "mariadb": true, "mongo": true, "mongodb": true, "redis": true,
+		"rabbitmq": true, "host": true,
+	}
+)
+
+var loopback = regexp.MustCompile(`^127(?:\.\d{1,3}){3}$`)
+
+// Domains reserved for examples, where no real server can be.
+var exampleDomain = regexp.MustCompile(`(?:^|\.)(?:example\.(?:com|org|net)|example|test|invalid|localhost)$`)
+
+// isLocalHost reports whether every host after the "@" is local: a MongoDB URL can
+// list several.
+func isLocalHost(afterAt string) bool {
+	hosts := strings.ToLower(afterAt)
+	if i := strings.IndexAny(hosts, "/?#; \t\r\n\"'`<>)\\"); i >= 0 {
+		hosts = hosts[:i]
+	}
+	for _, host := range strings.Split(strings.TrimRight(hosts, ","), ",") {
+		if ip, _, ok := strings.Cut(strings.TrimPrefix(host, "["), "]"); ok && net.ParseIP(ip).IsLoopback() {
+			continue
+		}
+		host, _, _ = strings.Cut(host, ":")
+		if !localHosts[host] && !loopback.MatchString(host) && !exampleDomain.MatchString(host) {
+			return false
+		}
+	}
+	return true
 }
 
 var placeholderUserinfo = map[string]bool{
@@ -848,9 +919,6 @@ var placeholderUserinfo = map[string]bool{
 	"user:pass123": true, "username:pass": true, "root:root": true,
 }
 
-// IsPlaceholderPassword matches a URL-login password that is a well-known dummy
-// value, for detectors that report the password alone rather than the URI. Like
-// IsPlaceholderURI it keys only on the credential, never the host.
 // BasicAuthPassword returns the password of a base64 "user:password" value, or
 // "" when v is not one.
 func BasicAuthPassword(v string) string {
@@ -869,15 +937,22 @@ func IsPlaceholderBasicAuth(v string) bool {
 	return pw != "" && IsPlaceholderPassword(pw)
 }
 
+// IsPlaceholderPassword matches a URL-login password that is a well-known dummy
+// value, for detectors that report the password alone rather than the URI. Like
+// IsPlaceholderURI it keys only on the credential, never the host.
 func IsPlaceholderPassword(v string) bool {
 	lower := strings.ToLower(v)
-	if placeholderPasswords[lower] {
+	return placeholderPasswords[lower] || SaysPlaceholder(lower)
+}
+
+// placeholderPhrase is made of whole words, so "not-really-9Kq2" and "blueknot-real42" are still real passwords.
+var placeholderPhrase = regexp.MustCompile(`your[_-]|(?:^|[^a-z])(?:change[_-]me|do[_-]not[_-]use|not[_-](?:a[_-])?real)(?:[^a-z]|$)`)
+
+// SaysPlaceholder matches a password that says it is not a real one.
+func SaysPlaceholder(v string) bool {
+	lower := strings.ToLower(v)
+	if placeholderPhrase.MatchString(lower) {
 		return true
-	}
-	for _, m := range []string{"your_", "your-", "change-me", "change_me", "do-not-use", "do_not_use"} {
-		if strings.Contains(lower, m) {
-			return true
-		}
 	}
 	// Single-word markers count only as a whole word, so a real password that
 	// happens to contain one ("Xexample9Kq2") is still reported.

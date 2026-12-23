@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +27,7 @@ import (
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
 	"github.com/trufflesecurity/trufflehog/v3/pkg/engine/ahocorasick"
+	"github.com/trufflesecurity/trufflehog/v3/pkg/pb/detector_typepb"
 	regexp "github.com/wasilibs/go-re2"
 )
 
@@ -73,6 +76,14 @@ type analyzeResult struct {
 	Source     string            `json:"source"`
 	Metadata   map[string]string `json:"metadata,omitempty"`
 	raw        string
+	// vendorWordOnly: the detector keyed on a vendor's name near the value, and
+	// nothing in the value itself says it is that vendor's credential.
+	vendorWordOnly bool
+	labelled       bool     // a vendorWordOnly value that the text names as a credential
+	yields         bool     // noise by itself (an unlabelled vendorWordOnly value, a dummy login), which loses every overlap
+	keywords       []string // the detector's search words
+	parts          []string // the values that the detector pairs, such as a client id and its secret
+	localDummy     bool     // a login password used only for throwaway local logins
 }
 
 type scanner struct {
@@ -285,7 +296,12 @@ func (s *scanner) scanText(ctx context.Context, data []byte, threshold float64) 
 	// logins are placed after suppression, so a vendor match dropped as noise
 	// cannot take a login down with it.
 	var logins, others []analyzeResult
-	for _, r := range dedupeIdentical(all) {
+	all = dedupeIdentical(all)
+	markLabelled(data, all)
+	markLocalDummies(data, all)
+	for _, r := range all {
+		// Shadow mode only logs, so there it must not change which finding wins.
+		r.yields = s.vendorMode == suppressionEnforce && ((r.vendorWordOnly && !r.labelled) || accountEmailVendors[r.EntityType] || classify.IsDummyLogin(r.raw))
 		if r.EntityType == customdetectors.URLLoginCredentialName {
 			logins = append(logins, r)
 		} else {
@@ -583,14 +599,16 @@ func dedupeIdentical(in []analyzeResult) []analyzeResult {
 		entity     string
 		start, end int
 	}
-	seen := make(map[key]struct{}, len(in))
+	seen := make(map[key]int, len(in))
 	out := make([]analyzeResult, 0, len(in))
 	for _, r := range in {
 		k := key{r.EntityType, r.Start, r.End}
-		if _, dup := seen[k]; dup {
+		if i, dup := seen[k]; dup {
+			// One client id can come paired with several values, only one its secret.
+			out[i].parts = append(out[i].parts, r.parts...)
 			continue
 		}
-		seen[k] = struct{}{}
+		seen[k] = len(out)
 		out = append(out, r)
 	}
 	return out
@@ -608,6 +626,10 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 			detectorErrorsTotal.WithLabelValues(match.Key.Type().String()).Inc()
 			log.Printf("scan detector_error req=%s detector=%s bytes=%d err=%v", reqID, match.Key.Type().String(), len(data), err)
 			continue
+		}
+		var wordOnly map[string]bool
+		if s.vendorMode != suppressionOff && match.Key.Type() != detector_typepb.DetectorType_CustomRegex {
+			wordOnly = vendorWordOnly(ctx, match, data, found)
 		}
 		for _, res := range found {
 			score := unverifiedScore
@@ -652,6 +674,10 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 				Source:     "trufflehog",
 				Metadata:   exposedMetadata(res.ExtraData),
 				raw:        string(res.Raw),
+
+				vendorWordOnly: wordOnly[string(res.Raw)],
+				keywords:       match.Keywords(),
+				parts:          slices.Collect(maps.Values(res.SecretParts)),
 			})
 			out = append(out, secretPartResults(runes, entity, res, score, runeBase)...)
 		}
@@ -667,6 +693,11 @@ func dedupeOverlapping(in []analyzeResult) []analyzeResult {
 	copy(ranked, in)
 	sort.SliceStable(ranked, func(i, j int) bool {
 		a, b := ranked[i], ranked[j]
+		// Suppression drops an unlabelled vendor-word match, so it must not take a
+		// real finding on the same text down with it.
+		if a.yields != b.yields {
+			return b.yields
+		}
 		if a.Score != b.Score {
 			return a.Score > b.Score
 		}
