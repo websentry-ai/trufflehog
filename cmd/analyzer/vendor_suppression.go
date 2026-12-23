@@ -44,7 +44,7 @@ var vendorStructuralRules = map[string]vendorRule{
 	"Privacy":                              {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"Onesignal":                            {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"URI":                                  {match: classify.IsPlaceholderURI, reason: reasonVendorStructuralNoise},
-	customdetectors.URLLoginCredentialName: {match: func(v string) bool { return classify.IsPlaceholderPassword(v) || classify.IsUnusedPassword(v) }, reason: reasonVendorStructuralNoise},
+	customdetectors.URLLoginCredentialName: {match: classify.IsPlaceholderPassword, reason: reasonVendorStructuralNoise},
 	"Azure":                                {match: func(v string) bool { return classify.IsCodeLike(v) || classify.IsFilePath(v) }, reason: reasonVendorStructuralCode},
 	"JDBC":                                 {match: classify.IsNonSecretConnString, reason: reasonVendorStructuralConnString},
 	"Docker":                               {match: classify.IsPlaceholderBasicAuth, reason: reasonVendorStructuralNoise},
@@ -129,6 +129,9 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if f.EntityType == customdetectors.URLLoginCredentialName {
 		if rule := vendorStructuralRules[f.EntityType]; rule.match(f.raw) {
 			return true, rule.reason
+		}
+		if classify.IsUnusedPassword(f.raw) && plainLoginUsers(data, f.raw) {
+			return true, reasonVendorStructuralNoise
 		}
 		return false, ""
 	}
@@ -245,6 +248,33 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 		off = pos + 1
 	}
 	return found
+}
+
+// plainLoginUsers reports that every "//user:pw@" login holding pw has a short
+// lowercase username, so a token in the username slot is never hidden by a
+// dummy password beside it.
+func plainLoginUsers(data []byte, pw string) bool {
+	slot := []byte(":" + pw + "@")
+	found := false
+	for off := 0; ; {
+		i := bytes.Index(data[off:], slot)
+		if i < 0 {
+			return found
+		}
+		end := off + i
+		start := bytes.LastIndex(data[:end], []byte("//"))
+		if start < 0 || end-start-2 < 1 || end-start-2 > 24 {
+			return false
+		}
+		user := data[start+2 : end]
+		for _, c := range user {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+				return false
+			}
+		}
+		found = true
+		off = end + len(slot)
+	}
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.

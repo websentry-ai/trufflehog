@@ -94,6 +94,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		})
 	}
 	// A token in the username is kept whatever the password says.
+	require.NotEmpty(t, scanTypes(s, "GIT=https://"+fakePassword(64, 43)+":invalid@git.acme.io/org/repo.git"))
 	require.Contains(t, scanTypes(s, "GIT=https://"+fakePassword(40, 41)+":unused@git.acme.io/org/repo.git"), "URI")
 }
 
