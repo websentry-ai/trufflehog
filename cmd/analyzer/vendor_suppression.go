@@ -122,9 +122,9 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 	digestAt := digestAtFor(f.raw)
 	if !strings.Contains(f.raw, "://") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
 		u, at, ok := unescapedAround(d, s, len(f.raw))
-		// A link read only by decoding tool output does not hide a labelled value (?apikey=).
-		labelled := ok && classify.IsCredentialAssignment(string(u[max(0, at-credentialContextWindow):at])) && !inHTTPURL(d, s)
-		return ok && !labelled && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw)) || digestAt(d, s)
+		// In a link only decoding reveals, a query value (?auth=, ?sig=) stays reported as before; only path parts are dropped.
+		queryValue := ok && at > 0 && u[at-1] == '=' && !inHTTPURL(d, s)
+		return ok && !queryValue && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw)) || digestAt(d, s)
 	}) {
 		return true, reasonVendorStructuralInURL
 	}
@@ -325,8 +325,13 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 				return false
 			}
 		}
-		// The host and path must carry nothing token-shaped either (a webhook or bot token).
-		for _, seg := range strings.FieldsFunc(string(data[off:j]), func(r rune) bool { return strings.ContainsRune("/:.\\", r) }) {
+		// A database URL has a host and at most one path part (/app), all name-like; a webhook or
+		// bot URL carries a token in a longer path.
+		host, path, _ := strings.Cut(strings.ReplaceAll(string(data[off:j]), `\/`, "/"), "/")
+		if strings.Contains(strings.TrimSuffix(path, "/"), "/") || path != "" && !classify.IsPlainUsername(strings.TrimSuffix(path, "/")) {
+			return false
+		}
+		for _, seg := range strings.FieldsFunc(host, func(r rune) bool { return r == ':' || r == '.' }) {
 			if strings.Trim(seg, "0123456789") != "" && !classify.IsPlainUsername(seg) {
 				return false
 			}

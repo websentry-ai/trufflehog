@@ -40,7 +40,7 @@ func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
 		"plain":                    "https://docs.example-docs.com/document/d/" + docID + "/edit",
 		"json escaped":             `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
 		"double escaped":           `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
-		"escaped ampersand":        `https:\/\/api.acme.io\/x?a=1\u0026doc=` + docID,
+		"escaped ampersand":        `https://api.acme.io/x?a=1\u0026doc=` + docID,
 		"non-ascii path":           "https://de.example.org/wiki/Straße/" + docID,
 		"escaped accented path":    `https:\/\/fr.example.org\/wiki\/Voilà\/` + docID,
 		"escaped cyrillic path":    `https:\/\/ru.example.org\/wiki\/Рынок\/` + docID,
@@ -67,6 +67,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"long query, hex at sign":            `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\x40api.acme.io/v1`,
 		"long query, double escaped at sign": `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\\u0040api.acme.io/v1`,
 		"long query, escaped at sign":        `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\u0040api.acme.io/v1`,
+		"escaped link query value":           `{"output":"paypal curl https:\/\/api.acme.io\/v1\/orders?auth=` + key + `"}`,
 		"labelled query key":                 `{"output":"paypal curl https:\/\/api.acme.io\/v1\/orders?apikey=` + key + `"}`,
 		"escaped at sign":                    `{"output":"paypal sync: https:\/\/svc:` + key + `\u0040api.acme.io\/v1"}`,
 		"outside link":                       `{"output":"paypal client ` + key + ` see ` + link + `\/setup"}`,
@@ -159,6 +160,10 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A token in the path is not covered by the dummy login.
 	hook := "https://deploy:fake@hooks.acme.io/services/T0AB12CD/B0XY34ZQ/" + fakePassword(24, 41)
 	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)))
+	// A webhook path behind a dummy login is not a database name.
+	for _, hook := range []string{"https://deploy:fake@ci.acme.io/hooks/abcdefgh12", "https://deploy:fake@ci.acme.io/reset/83920174"} {
+		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)), hook)
+	}
 	// However many copies of the same dummy login a dump holds.
 	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
 		[]byte(strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40))))
