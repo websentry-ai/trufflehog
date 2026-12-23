@@ -42,6 +42,8 @@ func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
 		"double escaped":         `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
 		"escaped ampersand":      `https:\/\/api.acme.io\/x?a=1\u0026doc=` + docID,
 		"non-ascii path":         "https://de.example.org/wiki/Straße/" + docID,
+		"escaped accented path":  `https:\/\/fr.example.org\/wiki\/Voilà\/` + docID,
+		"escaped cyrillic path":  `https:\/\/ru.example.org\/wiki\/Рынок\/` + docID,
 		"escaped non-ascii path": `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
 		"long link, escape near": "https://cdn.acme.io/f?sig=" + strings.Repeat("ab", 1600) + "&doc=" + docID + `\"`,
 		"shell-escaped query":    `curl https://api.acme.io/x\?a=1\&doc=` + docID,
@@ -164,9 +166,18 @@ func TestLookalike_UnusedWordsStayOutOfBasicAuth(t *testing.T) {
 // A value that starts inside an escape is not read as part of the link before it.
 func TestLookalike_ValueStartingInsideAnEscapeIsKept(t *testing.T) {
 	key := fakePassword(40, 47)
-	for escape, raw := range map[string]string{`\n`: "n" + key, `\u0020`: "0020" + key} {
+	for escape, raw := range map[string]string{`\n`: "n" + key, `\u0020`: "0020" + key, `\\n`: "n" + key} {
 		text := `{"output":"docs https:\/\/docs.acme.io` + escape + key + `"}`
 		got, _ := decideURLAndUUID(analyzeResult{EntityType: "PaypalOauth", raw: raw}, []byte(text))
 		require.False(t, got, escape)
+	}
+}
+
+func TestEndsInEscape(t *testing.T) {
+	for in, want := range map[string]bool{
+		`docs\`: true, `docs\u00`: true, `docs\x2`: true, `docs\\`: false,
+		`docs\x2f`: false, `docs\u0020`: false, `docs.io`: false,
+	} {
+		require.Equal(t, want, endsInEscape([]byte(in)), in)
 	}
 }

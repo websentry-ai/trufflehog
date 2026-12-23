@@ -294,7 +294,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return false
 		}
 		off = end + len(slot)
-		for host := off; host < len(data) && !isLinkDelimiter(rune(data[host])) && data[host] != '/'; host++ {
+		for host := off; host < len(data) && !isLinkDelimiterByte(data[host]) && data[host] != '/'; host++ {
 			if data[host] == '@' {
 				return false
 			}
@@ -330,21 +330,26 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 // are not what the text says.
 func unescapedAround(data []byte, pos, n int) (out []byte, at int, ok bool) {
 	lo, hi := pos, pos+n
-	for lo > 0 && !isLinkDelimiter(rune(data[lo-1])) {
+	for lo > 0 && pos-lo < maxLinkRun && !isLinkDelimiterByte(data[lo-1]) {
 		lo--
 	}
-	for hi < len(data) && !isLinkDelimiter(rune(data[hi])) {
+	for hi < len(data) && hi-pos < maxLinkRun && !isLinkDelimiterByte(data[hi]) {
 		hi++
 	}
-	if bytes.IndexByte(data[lo:hi], '\\') < 0 || bytes.IndexByte(data[pos:pos+n], '\\') >= 0 {
+	before := data[lo:pos]
+	if bytes.IndexByte(data[lo:hi], '\\') < 0 || bytes.IndexByte(data[pos:pos+n], '\\') >= 0 ||
+		!bytes.Contains(bytes.ToLower(before), []byte("http")) {
 		return data, pos, true
 	}
-	if endsInEscape(data[lo:pos]) {
-		return nil, 0, false
-	}
-	before, after := data[lo:pos], data[pos+n:hi]
+	after := data[pos+n : hi]
 	for range 2 {
+		if endsInEscape(before) {
+			return nil, 0, false
+		}
 		before, after = unescapeJSONOnce(before), unescapeJSONOnce(after)
+	}
+	if endsInEscape(before) {
+		return nil, 0, false
 	}
 	out = make([]byte, 0, len(before)+n+len(after))
 	out = append(append(append(out, before...), data[pos:pos+n]...), after...)
@@ -362,8 +367,11 @@ func endsInEscape(b []byte) bool {
 		return true
 	}
 	for k := 1; k <= 4 && k < len(b); k++ {
-		if c := b[len(b)-k]; c == 'u' || c == 'x' {
+		switch b[len(b)-k] {
+		case 'u':
 			return b[len(b)-k-1] == '\\' && isHex(b[len(b)-k+1:])
+		case 'x':
+			return k < 3 && b[len(b)-k-1] == '\\' && isHex(b[len(b)-k+1:])
 		}
 	}
 	return false
@@ -418,6 +426,13 @@ func unescapeJSONOnce(data []byte) []byte {
 	}
 	return out
 }
+
+// maxLinkRun bounds the text decoded on each side of a value; links are shorter.
+const maxLinkRun = 4096
+
+// isLinkDelimiterByte is isLinkDelimiter for a single byte. Only ASCII bytes
+// count: a byte of 0x80 or above is part of a multi-byte character.
+func isLinkDelimiterByte(b byte) bool { return b < 0x80 && isLinkDelimiter(rune(b)) }
 
 // isLinkDelimiter is a character a link cannot contain: a control or space
 // character, a quote, or a bracket or separator around it.
