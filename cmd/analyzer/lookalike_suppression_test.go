@@ -81,6 +81,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"long link newline":                  `{"output":"docs https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\npaypal_client=` + key + `"}`,
 		"encoded vertical tab":               `{"output":"docs ` + link + `\vpaypal_client=` + key + `"}`,
 		"encoded c1 control":                 `{"output":"docs ` + link + `\u009bpaypal_client=` + key + `"}`,
+		"encoded zero-width space":           `{"output":"docs ` + link + `\u200bpaypal_client=` + key + `"}`,
 		"encoded nul":                        `{"output":"docs ` + link + `\0paypal_client=` + key + `"}`,
 		"encoded delete":                     `{"output":"docs ` + link + `\u007fpaypal_client=` + key + `"}`,
 		"templated password":                 `{"output":"paypal sync: https:\/\/` + key + `:{{secret}}@api.acme.io\/v1"}`,
@@ -150,6 +151,11 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		[]byte("# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none")))
 	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
 		[]byte(`{"output":"DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\""}`)))
+	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
+		[]byte(`{"output":"DB=postgresql:\/\/app:fake@db\/app\nPASSWORD:\nfake"}`)))
+	// A token in the path is not covered by the dummy login.
+	hook := "https://deploy:fake@hooks.acme.io/services/T0AB12CD/B0XY34ZQ/" + fakePassword(24, 41)
+	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)))
 	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "REDIS_PASS=invalid", "pwd: invalid", "-p invalid"} {
 		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "kafka://app:invalid@broker.acme.io:9092"},
 			[]byte("BROKER=kafka://app:invalid@broker.acme.io:9092\n"+other)), other)
@@ -196,6 +202,9 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	// A name-shaped value under a camelCase key label is still that key.
 	for _, c := range [][3]string{
 		{"TomorrowIO", "tomorrowClientName", `const tomorrowKey = "tomorrowClientName"`},
+		{"TomorrowIO", "tomorrowClientName", `tomorrowKey := "tomorrowClientName"`},
+		{"TomorrowIO", "tomorrowClientName", `'tomorrowKey' => 'tomorrowClientName'`},
+		{"TomorrowIO", "tomorrowClientName", `tomorrowKey: string = "tomorrowClientName"`},
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind\nLicenseKey dbipCountryCodes"},
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))

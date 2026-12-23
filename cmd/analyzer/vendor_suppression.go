@@ -266,12 +266,18 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 func dummyLogin(f analyzeResult, data []byte) bool {
 	pw := f.raw
 	if i := strings.Index(f.raw, "://"); i >= 0 {
-		userinfo, _, ok := strings.Cut(f.raw[i+3:], "@")
+		userinfo, rest, ok := strings.Cut(f.raw[i+3:], "@")
 		if !ok {
 			return false
 		}
 		if _, pw, ok = strings.Cut(userinfo, ":"); !ok {
 			return false
+		}
+		// The host and path must carry nothing token-shaped either (a webhook or bot token).
+		for _, seg := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/:.-_", r) }) {
+			if len(seg) > 24 || strings.ContainsAny(seg, "0123456789") && strings.Trim(seg, "0123456789") != "" {
+				return false
+			}
 		}
 	}
 	if !classify.IsUnusedPassword(pw) {
@@ -283,7 +289,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return true
 		}
 		// Elsewhere only as part of a longer name (unusedHosts); standing alone it may be another password.
-		return s > 0 && isIdentByte(d[s-1]) || e < len(d) && isIdentByte(d[e])
+		return s > 0 && isIdentByte(d[s-1]) && (s < 2 || d[s-2] != '\\') || e < len(d) && isIdentByte(d[e])
 	}) {
 		return false
 	}
@@ -507,10 +513,10 @@ const maxLinkRun = 4096
 // count: a byte of 0x80 or above is part of a multi-byte character.
 func isLinkDelimiterByte(b byte) bool { return b < 0x80 && isLinkDelimiter(rune(b)) }
 
-// isLinkDelimiter is a character a link cannot contain: a control or space
-// character, a quote, or a bracket or separator around it.
+// isLinkDelimiter is a character a link cannot contain: a control, invisible
+// format or space character, a quote, or a bracket or separator around it.
 func isLinkDelimiter(r rune) bool {
-	return r <= 0x20 || unicode.IsControl(r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
+	return r <= 0x20 || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
 }
 
 func inHTTPURL(data []byte, pos int) bool {
