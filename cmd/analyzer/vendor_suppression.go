@@ -291,13 +291,14 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return found
 		}
 		end := off + i
-		start := bytes.LastIndex(data[:end], []byte("//"))
-		if start < 0 || !classify.IsPlainUsername(string(data[start+2:end])) {
+		// The user follows the scheme's slashes, raw or JSON-escaped.
+		start := bytes.LastIndexByte(data[:end], '/')
+		if start < 0 || !classify.IsPlainUsername(string(data[start+1:end])) {
 			return false
 		}
 		off = end + len(slot)
 		// To the end of the connection string: hosts, path, ';' or '?' parameters.
-		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0; j++ {
+		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0 && !escapedControl(data, j); j++ {
 			if strings.IndexByte("@?;&#", data[j]) >= 0 {
 				return false
 			}
@@ -305,6 +306,11 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		found = true
 	}
 	return false
+}
+
+// escapedControl reports an escaped line break, tab or similar control character (\n, \t, ...) at i.
+func escapedControl(data []byte, i int) bool {
+	return i+1 < len(data) && data[i] == '\\' && strings.IndexByte("nrtbfv0", data[i+1]) >= 0
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.
@@ -467,7 +473,7 @@ func inHTTPURL(data []byte, pos int) bool {
 	start := pos
 	for start > 0 {
 		r, size := utf8.DecodeLastRune(data[:start])
-		if isLinkDelimiter(r) || start >= 2 && data[start-2] == '\\' && strings.ContainsRune("nrtbfv0", r) {
+		if isLinkDelimiter(r) || start >= 2 && escapedControl(data, start-2) {
 			// An escaped control character (\n) is a line break left encoded.
 			break
 		}

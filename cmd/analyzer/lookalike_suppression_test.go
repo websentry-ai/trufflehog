@@ -129,6 +129,11 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// The same word as a bare password elsewhere is kept.
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "invalid"},
 		[]byte("DB=postgresql://app:invalid@db/app\nADMIN_PASSWORD=invalid")))
+	// Tool output arrives JSON-encoded: escaped slashes and line breaks.
+	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
+		[]byte(`{"output":"DATABASE_URL=postgresql:\/\/app:unused@localhost:5432\/app\n# cache\nREDIS_URL=redis:\/\/cache:6379"}`)))
+	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
+		[]byte(`{"output":"DATABASE_URL=postgresql:\/\/app:unused@db\/app?password=`+fakePassword(32, 9)+`"}`)))
 	// A password that runs on past an unencoded '@' is kept.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@"+pw+"@ci.acme.io/hook"))
 	// A random letters-only username is kept.
