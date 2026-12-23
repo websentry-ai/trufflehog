@@ -25,9 +25,11 @@ var (
 	// basicAuth is the password slot of an HTTP client: `auth=(user, "<key>")`, `HTTPBasicAuth(user, "<key>")`.
 	basicAuth = regexp.MustCompile(`(?i)\b(?:auth\s*=\s*|\w*BasicAuth)\([^()\n,]+,\s*["']$`)
 	// purpose says what a key is for: "the api key for my project: ", "the key for honeycomb is ".
-	purpose = regexp.MustCompile(`(?i)\sfor (?:(?:the|this|my|our|your) )?[\w -]{1,30}(?::| is)\s*$`)
-	// earlierEntries stand between a list's name and one of its values: `"api_keys": ["env", "`.
-	earlierEntries = regexp.MustCompile(`\[(?:\s*(?:"[^"\]]*"|'[^'\]]*')\s*,)+\s*["']?$`)
+	purpose = regexp.MustCompile(`(?i)\sfor (?:(?:the|this|my|our|your) )?[\w -]{1,30}(?::| is| =)\s*["']?$`)
+	// earlierEntries stand between a list's name and one of its values: `"api_keys": ["env", "`, "api_keys: [vault, ".
+	earlierEntries = regexp.MustCompile(`\[(?:\s*(?:"[^"\]]*"|'[^'\]]*'|[\w.-]+)\s*,)+\s*["']?$`)
+	// callHead is the function that a named argument belongs to: `fastly.purge(key="`.
+	callHead = regexp.MustCompile(`[\w.]+\([ \t]*([\w-]+\s*=[\s"']*)$`)
 	// optional is the empty half of a type, or the accessors of a property: `key: str | None = "`, `ApiKey { get; set; } = "`.
 	optional = regexp.MustCompile(`\s*\|\s*(?:None|null|undefined)\b|\s*\{\s*get;[^{}]*\}`)
 	// closedMap is a finished entry of a map: `{"api_keys": {"grafana": {"on": true}, "honeycomb": "`.
@@ -36,8 +38,10 @@ var (
 	inPath = regexp.MustCompile(`\w/$`)
 	// pinned is a path right before the version it is pinned to: "uses: docker/login-action@".
 	pinned = regexp.MustCompile(`(?:^|[\s"'=])[\w.-]+/[\w./-]+[:@]$`)
-	// cacheEntry is a key that names a cache entry: "cache miss, key=", "Cache restored from key: ".
-	cacheEntry = regexp.MustCompile(`(?i)\bcached?\b[\w ]{0,20}[ ,:]+key[\s"'=:]*$`)
+	// tagged is the name right before an image's tag: "docker build -t auth:", "Successfully tagged auth:".
+	tagged = regexp.MustCompile(`(?:\s-t|--tag|\btagged)[\s=]+["']?[\w./-]+:$`)
+	// cacheEntry is a key that names a cache entry: "cache miss, key=", "Cache not found for input keys: linux-".
+	cacheEntry = regexp.MustCompile(`(?i)\bcached?\b[\w ]{0,30}[ ,:]+keys?[\s"'=:]*(?:[\w.]+-)*$`)
 	apiKey     = regexp.MustCompile(`(?i)\b(?:api|access|secret)[ _-]?key[\s"'=:]*$`)
 	// reference ends at a commit or a user, not at a value: "token expired for ", "auth fix landed in ".
 	reference = regexp.MustCompile(`(?i)\s(?:in|for|from|by|after|user|uid|client|team)\s+\[?$`)
@@ -129,7 +133,7 @@ func HasCredentialLabel(before string) bool {
 	if curlUser.MatchString(before) || basicAuth.MatchString(before) {
 		return true
 	}
-	if inPath.MatchString(before) || pinned.MatchString(before) || (cacheEntry.MatchString(before) && !apiKey.MatchString(before)) {
+	if inPath.MatchString(before) || pinned.MatchString(before) || tagged.MatchString(before) || (cacheEntry.MatchString(before) && !apiKey.MatchString(before)) {
 		return false
 	}
 	if reference.MatchString(before) || (bareKey.MatchString(before) && cacheStep.MatchString(before)) {
@@ -142,6 +146,7 @@ func HasCredentialLabel(before string) bool {
 	if m := purpose.FindString(before); !slices.ContainsFunc(labelWords(m), func(w string) bool { return credentialWords[singular(w)] }) {
 		before = purpose.ReplaceAllString(before, ":")
 	}
+	before = callHead.ReplaceAllString(before, "($1")
 	before = optional.ReplaceAllString(earlierEntries.ReplaceAllString(before, "["), "")
 	if m := mapEntry.FindStringSubmatchIndex(before); m != nil {
 		entry := before[m[2]:m[3]]
@@ -215,9 +220,25 @@ func headedAsCredential(line, above string) bool {
 	if i := strings.LastIndex(line, "{"); i >= 0 && !strings.Contains(line[i:], "}") {
 		heading, outer = strings.TrimSpace(line[:i]), ""
 	}
+	if otherField.MatchString(line) {
+		return false
+	}
 	// The heading may be an entry of another list: "api_keys:\n  honeycomb:\n    production: ".
-	return heading != "" && !otherField.MatchString(line) && !authMap.MatchString(heading) &&
-		!codeBlock.MatchString(heading) && HasCredentialLabel(outer+heading)
+	if heading != "" && !authMap.MatchString(heading) && !codeBlock.MatchString(heading) && HasCredentialLabel(outer+heading) {
+		return true
+	}
+	return titledAsCredential(above)
+}
+
+// titledAsCredential reports whether the line above an entry is a short title or comment
+// that ends by naming a credential: "# Honeycomb API key", "here are the api keys".
+func titledAsCredential(above string) bool {
+	title, _ := lastLine(above)
+	words := strings.Fields(strings.Trim(title, " \t#/*-<>!."))
+	if len(words) < 2 || len(words) > 6 || codeBlock.MatchString(title) {
+		return false
+	}
+	return kindOf(words[len(words)-1], words[len(words)-2], false) == credentialName
 }
 
 // listHeading is the line that a "name: value" line is listed under: the nearest one
@@ -236,6 +257,10 @@ func listHeading(line, above string) (heading, outer string) {
 		below = lines[i]
 		uncommented := strings.TrimRight(lineComment.ReplaceAllString(lines[i], ""), " \t\r")
 		l := strings.TrimRight(uncommented, " \t{[(")
+		// "var apiKeys = map[string]string{", "'api_keys' => array(".
+		if at := strings.Index(l, "="); at > 0 && l != uncommented && !strings.HasSuffix(l, "=") {
+			l = strings.TrimRight(l[:at], ": \t") + " ="
+		}
 		if section, ok := strings.CutSuffix(strings.TrimSpace(l), "]"); ok && strings.HasPrefix(section, "[") {
 			return strings.ReplaceAll(section[1:], ".", " ") + ":", "" // "[api_keys.honeycomb]"
 		}

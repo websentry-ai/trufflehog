@@ -303,7 +303,8 @@ func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, foun
 	only := map[string]bool{}
 	for raw, s := range candidates {
 		// Scrambling "mockaroo.go" loses the keyword itself, but a name is no key.
-		only[raw] = accepted[s] || (!strings.ContainsAny(raw, "0123456789") && holdsKeyword(d, raw))
+		// An AWS id can lack digits too, but it is all capitals.
+		only[raw] = accepted[s] || (!strings.ContainsAny(raw, "0123456789") && raw != strings.ToUpper(raw) && holdsKeyword(d, raw))
 	}
 	return only
 }
@@ -332,7 +333,9 @@ func markLabelled(data []byte, findings []analyzeResult) {
 	seen, labelled, isClientSecret, isPart := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	names := map[string]string{} // the line up to a labelled value, and the line that heads it
 	lengths := map[int]bool{}
+	entityOf := map[string]string{} // the detector that reports a value on its own
 	for _, f := range findings {
+		entityOf[f.raw] = f.EntityType
 		if !f.vendorWordOnly {
 			continue
 		}
@@ -351,15 +354,15 @@ func markLabelled(data []byte, findings []analyzeResult) {
 	}
 	for n := range lengths {
 		for s := 0; s+n <= len(text); s++ {
+			// A piece of a longer value is another value. This also spares most places the lookup.
+			if (s+n < len(text) && isAlnumByte(text[s+n])) || (s > 0 && isAlnumByte(text[s-1]) && !strings.HasSuffix(text[:s-1], `\`)) {
+				continue
+			}
 			v := text[s : s+n]
 			if _, wanted := seen[v]; !wanted || (labelled[v] && !isPart[v]) {
 				continue
 			}
 			seen[v] = true
-			// A piece of a longer value is another value.
-			if (s+n < len(text) && isAlnumByte(text[s+n])) || (s > 0 && isAlnumByte(text[s-1]) && !strings.HasSuffix(text[:s-1], `\`)) {
-				continue
-			}
 			before := text[max(s-credentialLabelWindow, 0):s]
 			// "https://<key>:X@acme.freshdesk.com" logs in with the key.
 			isLabel := classify.HasCredentialLabel(before) || (loginStart.MatchString(before) && inUserinfoAt(data, s, n))
@@ -379,10 +382,11 @@ func markLabelled(data []byte, findings []analyzeResult) {
 	for i, f := range findings {
 		// A value that is not in the text was decoded or rebuilt by its detector, so
 		// there is no label to read.
-		findings[i].labelled = f.vendorWordOnly && (!seen[f.raw] || labelled[f.raw])
+		findings[i].labelled = f.vendorWordOnly && (labelled[f.raw] || (!seen[f.raw] && !strings.Contains(text, f.raw)))
 		for _, part := range f.parts {
-			// PUSHER_APP_SECRET is the secret of a Pusher app id; SESSION_SECRET and GITHUB_WEBHOOK_SECRET are not.
-			ofVendor := !strings.Contains(names[part], "webhook") && slices.ContainsFunc(f.keywords, func(k string) bool { return strings.Contains(names[part], strings.ToLower(k)) })
+			// PUSHER_APP_SECRET is the secret of a Pusher app id; SESSION_SECRET, GITHUB_WEBHOOK_SECRET and a
+			// GITHUB_API_TOKEN that is a finding of its own are not.
+			ofVendor := !strings.Contains(names[part], "webhook") && (entityOf[part] == "" || entityOf[part] == f.EntityType) && slices.ContainsFunc(f.keywords, func(k string) bool { return strings.Contains(names[part], strings.ToLower(k)) })
 			findings[i].labelled = findings[i].labelled || (f.vendorWordOnly && (isClientSecret[part] || ofVendor))
 		}
 	}
@@ -392,7 +396,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 // a list of commits: the line above it does not name its first word, unless it ends in
 // ":" or goes on ("--api-key \").
 func startsLine(before string) bool {
-	line := strings.TrimRight(before, " \t")
+	line := strings.TrimRight(before, " \t-*+|`[") // a list or "git log --graph"
 	return strings.HasSuffix(line, "\n") && !strings.HasSuffix(strings.TrimRight(line, " \t\r\n"), ":") &&
 		!strings.HasSuffix(strings.TrimRight(line, " \t\r\n"), `\`)
 }

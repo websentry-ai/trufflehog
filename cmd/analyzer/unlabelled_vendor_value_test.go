@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -77,6 +79,12 @@ func TestVendorNameNearAnIDIsNotReported(t *testing.T) {
 		"secrets/honeycomb/" + hex32,
 		"honeycomb primary key " + hex32,
 		"honeycomb primary: " + hex32,
+		"honeycomb_trace_ids: [none, " + hex32 + "]",
+		"- " + hex40 + " rotate circleci token\n- " + strings.Repeat("a1", 20) + " bump node",
+		"Cache not found for input keys: linux-virustotal-" + hex32 + hex32,
+		"circleci\nSuccessfully tagged auth-service:" + hex40,
+		"# honeycomb api keys\nTRACE_ID=" + hex32,
+		"fixed the honeycomb auth\nhoneycomb: " + hex32,
 		"why is this honeycomb run the key " + hex32,
 		"mkdir -p honeycomb/" + hex32,
 		"honeycomb dedup key " + hex32,
@@ -241,6 +249,17 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"HONEYCOMB_PURGE_TOKEN=" + hex32,
 		"api_keys:\n  honeycomb:\n    production: " + hex32,
 		"api_keys:\n  honeycomb:\n    primary: " + hex32,
+		"honeycomb_api_keys: [vault, retired, " + hex32 + "]",
+		"fastly.purge(key=\"" + mix32 + "\")",
+		"## API keys\n\n- Honeycomb: " + hex32,
+		"here are the api keys\nhoneycomb: " + hex32,
+		"# API keys\nHONEYCOMB=" + hex32,
+		"// Honeycomb API key\nconst HONEYCOMB = \"" + hex32 + "\";",
+		"var apiKeys = map[string]string{\n\t\"honeycomb\": \"" + hex32 + "\",\n}",
+		"'api_keys' => [\n  'honeycomb' => '" + hex32 + "',\n],",
+		"API_KEYS = dict(\n    honeycomb=\"" + hex32 + "\",\n)",
+		"API key for honeycomb = " + hex32,
+		"honeycomb.request(token=\"" + hex32 + "\")",
 		"variable \"honeycomb_key\" {\n  type    = string\n  default = \"" + hex32 + "\"\n}",
 		"- name: HONEYCOMB_KEY\n  required: true\n  default: " + hex32,
 		"the honeycomb api key (" + hex32 + ") works",
@@ -288,6 +307,25 @@ func TestClientIDIsReportedWithItsSecret(t *testing.T) {
 	for range 20 {
 		require.NotEmpty(t, scanVendors(t, doc))
 	}
+}
+
+// A repository id is not the client id of the API token beside it.
+func TestATokenOfItsOwnIsNoClientSecret(t *testing.T) {
+	doc := "GITHUB_REPO_SLUG=" + hex40[:20] + "\nGITHUB_API_TOKEN=" + hex32 + hex32[:8]
+	found := scanVendors(t, doc)
+	require.Len(t, found, 1)
+	require.Equal(t, "Github", found[0].EntityType)
+}
+
+// About 1 in 25 AWS ids holds no digit.
+func TestAWSIDWithNoDigitIsReported(t *testing.T) {
+	id := "AKIA" + "QWERTZUIOPASDFGH"
+	found := map[string]bool{}
+	doc := "AWS_ACCESS_KEY_ID=" + id + "\nAWS_SECRET_ACCESS_KEY=" + testAWSSecret
+	for _, r := range scanVendors(t, doc) {
+		found[doc[r.Start:r.End]] = true
+	}
+	require.True(t, found[id], found)
 }
 
 // A vendor's name beside another key must not take that key down with it. Detectors
@@ -392,4 +430,23 @@ func TestWeakPasswordOnARemoteHostIsReported(t *testing.T) {
 	} {
 		assert.NotEmpty(t, scanVendors(t, doc), doc)
 	}
+}
+
+// Auth0 accepts a hex run of any length from 64 on, so a log can hold values of
+// hundreds of lengths. The label check must not read the whole text once for each.
+func TestManyValueLengthsStayFast(t *testing.T) {
+	var doc strings.Builder
+	doc.WriteString("auth0 log\n")
+	for n := range 500 {
+		doc.WriteString("payload " + strings.Repeat(hex40, 20)[:64+n] + "\n")
+	}
+	doc.WriteString(strings.Repeat("request took 41 ms\n", 35000))
+	findings := make([]analyzeResult, 500)
+	for n := range findings {
+		findings[n] = analyzeResult{raw: strings.Repeat(hex40, 20)[:64+n], vendorWordOnly: true}
+	}
+	start := time.Now()
+	markLabelled([]byte(doc.String()), findings)
+	require.Less(t, time.Since(start), 5*time.Second)
+	require.False(t, slices.ContainsFunc(findings, func(f analyzeResult) bool { return f.labelled }))
 }
