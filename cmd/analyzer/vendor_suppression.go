@@ -123,7 +123,7 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 	if !strings.Contains(f.raw, "://") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
 		u, at, ok := unescapedAround(d, s, len(f.raw))
 		// A link read only by decoding tool output does not hide a labelled value (?apikey=).
-		labelled := ok && &u[0] != &d[0] && classify.IsCredentialAssignment(string(u[max(0, at-credentialContextWindow):at]))
+		labelled := ok && classify.IsCredentialAssignment(string(u[max(0, at-credentialContextWindow):at])) && !inHTTPURL(d, s)
 		return ok && !labelled && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw)) || digestAt(d, s)
 	}) {
 		return true, reasonVendorStructuralInURL
@@ -302,7 +302,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 	}
 	slot := []byte(":" + pw + "@")
 	found := false
-	for off, n := 0, 0; n < 32; n++ {
+	for off := 0; ; {
 		i := bytes.Index(data[off:], slot)
 		if i < 0 {
 			return found
@@ -333,11 +333,10 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		}
 		found = true
 	}
-	return false
 }
 
 // escapedBreak reports an escape at i that encodes a line break, space or other link delimiter (\n, \u2003, \x0a),
-// or a byte of a UTF-8 sequence that may encode one.
+// or a byte of a UTF-8 sequence or half a UTF-16 pair that may encode one.
 func escapedBreak(data []byte, i int) bool {
 	if i+1 >= len(data) || data[i] != '\\' {
 		return false
@@ -355,7 +354,7 @@ func escapedBreak(data []byte, i int) bool {
 		return false
 	}
 	v, err := strconv.ParseUint(string(data[i+2:i+2+n]), 16, 32)
-	return err == nil && (isLinkDelimiter(rune(v)) || n == 2 && v >= 0x80)
+	return err == nil && (isLinkDelimiter(rune(v)) || n == 2 && v >= 0x80 || v >= 0xd800 && v <= 0xdfff)
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.
@@ -499,8 +498,8 @@ func unescapeJSONOnce(data []byte) []byte {
 				continue
 			}
 			cp, _ := strconv.ParseUint(string(data[i+2:i+2+w]), 16, 32)
-			if c == 'x' && cp >= 0x80 {
-				// A byte of an escaped UTF-8 sequence, which may encode a separator (\xe2\x80\xa8).
+			if c == 'x' && cp >= 0x80 || cp >= 0xd800 && cp <= 0xdfff {
+				// A byte of an escaped UTF-8 sequence or half a UTF-16 pair, which may encode a separator.
 				out = append(out, 0)
 			} else {
 				out = utf8.AppendRune(out, rune(cp))

@@ -83,6 +83,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"encoded vertical tab":               `{"output":"docs ` + link + `\vpaypal_client=` + key + `"}`,
 		"encoded c1 control":                 `{"output":"docs ` + link + `\u009bpaypal_client=` + key + `"}`,
 		"encoded zero-width space":           `{"output":"docs ` + link + `\u200bpaypal_client=` + key + `"}`,
+		"encoded surrogate pair":             `{"output":"docs ` + link + `\udb40\udc01paypal_client=` + key + `"}`,
 		"encoded nul":                        `{"output":"docs ` + link + `\0paypal_client=` + key + `"}`,
 		"encoded delete":                     `{"output":"docs ` + link + `\u007fpaypal_client=` + key + `"}`,
 		"templated password":                 `{"output":"paypal sync: https:\/\/` + key + `:{{secret}}@api.acme.io\/v1"}`,
@@ -158,6 +159,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A token in the path is not covered by the dummy login.
 	hook := "https://deploy:fake@hooks.acme.io/services/T0AB12CD/B0XY34ZQ/" + fakePassword(24, 41)
 	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)))
+	// However many copies of the same dummy login a dump holds.
+	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
+		[]byte(strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40))))
 	// The URI detector reports the URL without its path, so the path is read from the text.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@ci.acme.io/t/"+fakePassword(40, 43)))
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
