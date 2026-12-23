@@ -260,19 +260,14 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 
 // dummyLogin reports a login whose whole password is a never-working word and
 // whose username is plain (app:unused@...), so nothing in it can be a secret.
-// It covers a detector that reports the password alone and one that reports
-// the whole URL, when nothing but host and path follows (a query can carry a
-// real password). Every login holding the password must qualify, and a second
-// '@' after it means the password runs on (fake@Real9x@host) and is kept.
+// The finding may be the password alone or the whole URL. Every login holding
+// the password must qualify, and one followed by a query or a second '@'
+// (fake@Real9x@host) is kept, since a real secret can sit there.
 func dummyLogin(f analyzeResult, data []byte) bool {
 	pw := f.raw
-	if f.EntityType != customdetectors.URLLoginCredentialName {
-		i := strings.Index(f.raw, "://")
-		if i < 0 {
-			return false
-		}
-		userinfo, rest, ok := strings.Cut(f.raw[i+3:], "@")
-		if !ok || strings.ContainsAny(rest, "?;&@") {
+	if i := strings.Index(f.raw, "://"); i >= 0 {
+		userinfo, _, ok := strings.Cut(f.raw[i+3:], "@")
+		if !ok {
 			return false
 		}
 		if _, pw, ok = strings.Cut(userinfo, ":"); !ok {
@@ -295,8 +290,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return false
 		}
 		off = end + len(slot)
-		for host := off; host < len(data) && !isLinkDelimiterByte(data[host]) && data[host] != '/'; host++ {
-			if data[host] == '@' {
+		for j := off; j < len(data) && !isLinkDelimiterByte(data[j]); j++ {
+			if strings.IndexByte("@?;&#", data[j]) >= 0 {
 				return false
 			}
 		}

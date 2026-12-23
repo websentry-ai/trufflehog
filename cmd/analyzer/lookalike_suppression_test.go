@@ -97,9 +97,14 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"redis host":       "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0",
 		"https host":       "API=https://deploy:fake@ci.acme.io/hook",
 	}
+	cfg := defaultScannerConfig()
+	cfg.mode, cfg.vendorMode = suppressionEnforce, suppressionEnforce
+	withGeneric, err := buildScanner(cfg)
+	require.NoError(t, err)
 	for name, text := range dropped {
 		t.Run(name, func(t *testing.T) {
 			require.Empty(t, scanTypes(s, text))
+			require.Empty(t, scanTypes(withGeneric, text), "with generic detection on")
 		})
 	}
 	pw := fakePassword(18, 23)
@@ -115,6 +120,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	}
 	// A real password in the query is kept beside a dummy login.
 	require.NotEmpty(t, scanTypes(s, "JDBC=jdbc:mysql://app:fake@db.acme.io:3306/app?user=app&password="+pw))
+	// A real password in a query the detector cut off is kept.
+	require.NotEmpty(t, scanTypes(s, "DATABASE_URL=postgresql://app:fake@db.acme.io:5432/app?sslmode=require&password="+pw))
+	require.NotEmpty(t, scanTypes(s, "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0?password="+pw))
 	// A password that runs on past an unencoded '@' is kept.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@"+pw+"@ci.acme.io/hook"))
 	// A random letters-only username is kept.
