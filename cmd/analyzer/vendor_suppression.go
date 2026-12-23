@@ -550,9 +550,10 @@ func isLinkDelimiterByte(b byte) bool { return b < 0x80 && isLinkDelimiter(rune(
 
 // isLinkDelimiter is a character a link cannot contain: a control, invisible
 // format or space character, a quote, a bracket or separator around it, or
-// non-ASCII punctuation (。，：) that ends a link in CJK text.
+// CJK or full-width punctuation (。，：) that ends a link in CJK text.
 func isLinkDelimiter(r rune) bool {
-	return r <= 0x20 || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && (unicode.IsSpace(r) || unicode.IsPunct(r))
+	return r <= 0x20 || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r) ||
+		(r >= 0x3000 && r <= 0x303f || r >= 0xff00 && r <= 0xffef) && unicode.IsPunct(r)
 }
 
 func inHTTPURL(data []byte, pos int) bool {
