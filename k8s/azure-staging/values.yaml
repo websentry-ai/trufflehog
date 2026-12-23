@@ -1,6 +1,7 @@
 # Azure staging overlay, applied on top of ../staging/values.yaml.
 image:
   repository: unboundstagingacr.azurecr.io/k8s/trufflehog
+  # .github/workflows/azure-staging-image.yml moves this tag after it copies the AWS staging image.
   tag: "7dfc52903e3ec1b66514d9782a5b65e6bfe15993@sha256:e7764908d76aec6fa0baf37f0dc3e0617589586536a672057b005866566e1f79"
 
 externalSecretsApiVersion: external-secrets.io/v1
