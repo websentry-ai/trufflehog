@@ -88,6 +88,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"templated password":                 `{"output":"paypal sync: https:\/\/` + key + `:{{secret}}@api.acme.io\/v1"}`,
 		"far encoded newline":                `{"output":"docs https://docs.acme.io\n` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
 		"far double encoded newline":         `{"output": "{\"t\": \"docs https://docs.acme.io\\n` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `\"}"}`,
+		"far unicode escape":                 `docs https://docs.acme.io\U00002028` + strings.Repeat("ab", 2100) + `paypal_client=` + key,
 		"far encoded em space":               `{"output":"docs https://docs.acme.io\u2003` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
 		"plain link newline":                 `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
@@ -157,8 +158,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A token in the path is not covered by the dummy login.
 	hook := "https://deploy:fake@hooks.acme.io/services/T0AB12CD/B0XY34ZQ/" + fakePassword(24, 41)
 	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)))
-	hook = "https://deploy:fake@ci.acme.io/hook/QaTow" + "EzRubIxKevoAbCdEfGh"
-	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)))
+	for _, hook := range []string{"https://deploy:fake@ci.acme.io/hook/QaTow" + "EzRubIxKevoAbCdEfGh", "https://deploy:fake@ci.acme.io/t/qatowezrubix" + "kevoabcdefgh"} {
+		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)), hook)
+	}
 	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "REDIS_PASS=invalid", "pwd: invalid", "-p invalid"} {
 		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "kafka://app:invalid@broker.acme.io:9092"},
 			[]byte("BROKER=kafka://app:invalid@broker.acme.io:9092\n"+other)), other)

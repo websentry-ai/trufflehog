@@ -285,7 +285,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		}
 		// The host and path must carry nothing token-shaped either (a webhook or bot token).
 		for _, seg := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/:.-_", r) }) {
-			if len(seg) > 24 || strings.ToLower(seg) != seg || strings.ContainsAny(seg, "0123456789") && strings.Trim(seg, "0123456789") != "" {
+			if strings.Trim(seg, "0123456789") != "" && !classify.IsPlainUsername(seg) {
 				return false
 			}
 		}
@@ -338,14 +338,14 @@ func escapedBreak(data []byte, i int) bool {
 	if i+1 >= len(data) || data[i] != '\\' {
 		return false
 	}
-	if strings.IndexByte("nrtbfv0", data[i+1]) >= 0 {
-		return true
+	c := data[i+1]
+	if c != 'u' && c != 'x' {
+		// As in unescapeJSONOnce: any other letter or digit escape (\n, \0, \U) may stand for a separator.
+		return c < 0x80 && (unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)))
 	}
 	n := 4
-	if data[i+1] == 'x' {
+	if c == 'x' {
 		n = 2
-	} else if data[i+1] != 'u' {
-		return false
 	}
 	if i+2+n > len(data) {
 		return false
