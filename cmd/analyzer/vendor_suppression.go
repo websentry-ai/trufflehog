@@ -284,7 +284,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		}
 		// Elsewhere the word may appear in prose or a name, not as a value (= unused, : "unused").
 		i := s
-		for i > 0 && strings.IndexByte(" \t\"'", d[i-1]) >= 0 {
+		for i > 0 && strings.IndexByte(" \t\"'\\", d[i-1]) >= 0 {
 			i--
 		}
 		return i == 0 || d[i-1] != '=' && d[i-1] != ':' || s > 0 && isIdentByte(d[s-1]) || e < len(d) && isIdentByte(d[e])
@@ -318,9 +318,18 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 	return false
 }
 
-// escapedBreak reports an escape at i that encodes a line break, space or other link delimiter (\n, \u2003, \x0a).
+// escapedBreak reports an escape at i that encodes a line break, space or other link delimiter (\n, \u2003, \x0a),
+// or a byte of a UTF-8 sequence that may encode one.
 func escapedBreak(data []byte, i int) bool {
 	if i+1 >= len(data) || data[i] != '\\' {
+		return false
+	}
+	k := i
+	for k > 0 && data[k-1] == '\\' {
+		k--
+	}
+	if (i-k)%2 == 1 {
+		// The backslash is itself escaped (\\n is a backslash and an n).
 		return false
 	}
 	if strings.IndexByte("nrtbfv0", data[i+1]) >= 0 {
@@ -336,7 +345,7 @@ func escapedBreak(data []byte, i int) bool {
 		return false
 	}
 	v, err := strconv.ParseUint(string(data[i+2:i+2+n]), 16, 32)
-	return err == nil && isLinkDelimiter(rune(v))
+	return err == nil && (isLinkDelimiter(rune(v)) || n == 2 && v >= 0x80)
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.
@@ -466,7 +475,12 @@ func unescapeJSONOnce(data []byte) []byte {
 				continue
 			}
 			cp, _ := strconv.ParseUint(string(data[i+2:i+2+w]), 16, 32)
-			out = utf8.AppendRune(out, rune(cp))
+			if c == 'x' && cp >= 0x80 {
+				// A byte of an escaped UTF-8 sequence, which may encode a separator (\xe2\x80\xa8).
+				out = append(out, 0)
+			} else {
+				out = utf8.AppendRune(out, rune(cp))
+			}
 			i += w
 		default:
 			// An unknown letter or digit escape (\v, \0, \U...) may stand for a
