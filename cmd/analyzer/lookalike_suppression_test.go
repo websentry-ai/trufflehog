@@ -158,6 +158,10 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A token in the path is not covered by the dummy login.
 	hook := "https://deploy:fake@hooks.acme.io/services/T0AB12CD/B0XY34ZQ/" + fakePassword(24, 41)
 	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)))
+	// The URI detector reports the URL without its path, so the path is read from the text.
+	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@ci.acme.io/t/"+fakePassword(40, 43)))
+	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
+		[]byte("DB=postgresql://app:fake@db.acme.io/app%3Fpassword%3D"+pw)))
 	for _, hook := range []string{"https://deploy:fake@ci.acme.io/hook/QaTow" + "EzRubIxKevoAbCdEfGh", "https://deploy:fake@ci.acme.io/t/qatowezrubix" + "kevoabcdefgh", "https://deploy:fake@ci.acme.io/t/kqzr-twxm-" + "plnb-vcsd-fghj"} {
 		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)), hook)
 	}

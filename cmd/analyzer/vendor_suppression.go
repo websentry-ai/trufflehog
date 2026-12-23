@@ -276,18 +276,12 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 func dummyLogin(f analyzeResult, data []byte) bool {
 	pw := f.raw
 	if i := strings.Index(f.raw, "://"); i >= 0 {
-		userinfo, rest, ok := strings.Cut(f.raw[i+3:], "@")
+		userinfo, _, ok := strings.Cut(f.raw[i+3:], "@")
 		if !ok {
 			return false
 		}
 		if _, pw, ok = strings.Cut(userinfo, ":"); !ok {
 			return false
-		}
-		// The host and path must carry nothing token-shaped either (a webhook or bot token).
-		for _, seg := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/:.", r) }) {
-			if strings.Trim(seg, "0123456789") != "" && !classify.IsPlainUsername(seg) {
-				return false
-			}
 		}
 	}
 	if !classify.IsUnusedPassword(pw) {
@@ -321,12 +315,19 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		}
 		off = end + len(slot)
 		// To the end of the connection string: hosts, path, ';' or '?' parameters.
-		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0; j++ {
+		j := off
+		for ; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0; j++ {
 			if data[j] == '\\' && j+1 < len(data) && strings.IndexByte("nrt\"'", data[j+1]) >= 0 {
 				break // an escaped line break, tab or quote ends it
 			}
-			if strings.IndexByte("@?;&#,", data[j]) >= 0 || data[j] == '\\' && (j+1 == len(data) || data[j+1] != '/') {
-				// A parameter or second login, or an escape that may encode one (\u003f).
+			if strings.IndexByte("@?;&#,%", data[j]) >= 0 || data[j] == '\\' && (j+1 == len(data) || data[j+1] != '/') {
+				// A parameter or second login, or an escape that may encode one (\u003f, %3F).
+				return false
+			}
+		}
+		// The host and path must carry nothing token-shaped either (a webhook or bot token).
+		for _, seg := range strings.FieldsFunc(string(data[off:j]), func(r rune) bool { return strings.ContainsRune("/:.\\", r) }) {
+			if strings.Trim(seg, "0123456789") != "" && !classify.IsPlainUsername(seg) {
 				return false
 			}
 		}
