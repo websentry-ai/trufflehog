@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -42,6 +43,7 @@ func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
 		"escaped ampersand":      `https:\/\/api.acme.io\/x?a=1\u0026doc=` + docID,
 		"non-ascii path":         "https://de.example.org/wiki/Straße/" + docID,
 		"escaped non-ascii path": `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
+		"long link, escape near": "https://cdn.acme.io/f?sig=" + strings.Repeat("ab", 1600) + "&doc=" + docID + `\"`,
 		"shell-escaped query":    `curl https://api.acme.io/x\?a=1\&doc=` + docID,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -82,6 +84,11 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"unused password":  "_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'",
 		"fake password":    "DATABASE_URL=postgresql://admin:fake@127.0.0.1:5432/app",
 		"invalid password": "DATABASE_URL=mysql://svc:invalid@localhost/app",
+		"postgres host":    "DATABASE_URL=postgresql://admin:fake@db.acme.io:5432/app",
+		"mongodb host":     "MONGO=mongodb://app:unused@mongo.acme.io:27017/app",
+		"ftp host":         "FTP=ftp://svc:invalid@files.acme.io/in",
+		"redis host":       "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0",
+		"https host":       "API=https://deploy:fake@ci.acme.io/hook",
 	}
 	for name, text := range dropped {
 		t.Run(name, func(t *testing.T) {
@@ -99,6 +106,10 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 			require.NotEmpty(t, entitiesOver(t, s, text, pw))
 		})
 	}
+	// A password that runs on past an unencoded '@' is kept.
+	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@"+pw+"@ci.acme.io/hook"))
+	// A random letters-only username is kept.
+	require.NotEmpty(t, scanTypes(s, "GIT=ssh://kqzrtwxmplnbvcsdfghj:fake@git.acme.io/repo"))
 	// A token in the username is kept whatever the password says.
 	require.NotEmpty(t, scanTypes(s, "GIT=ssh://a1b2c3d4e5f6a7b8c9d0e1f2:fake@git.acme.io/repo"))
 	require.NotEmpty(t, scanTypes(s, "GIT=https://"+fakePassword(64, 43)+":invalid@git.acme.io/org/repo.git"))

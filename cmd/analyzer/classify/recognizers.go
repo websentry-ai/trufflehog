@@ -924,6 +924,33 @@ var unusedPasswords = map[string]bool{"unused": true, "fake": true, "invalid": t
 
 func IsUnusedPassword(v string) bool { return unusedPasswords[strings.ToLower(v)] }
 
+// IsPlainUsername matches a short lowercase account name (app, svc, studio,
+// deploy-bot, user1) rather than a token: at most three digits, and every
+// letter run longer than four reads as a word.
+func IsPlainUsername(v string) bool {
+	if v == "" || len(v) > 24 {
+		return false
+	}
+	digits := 0
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c >= '0' && c <= '9' {
+			digits++
+		} else if !(c >= 'a' && c <= 'z' || c == '_' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	if digits > 3 {
+		return false
+	}
+	for _, w := range strings.FieldsFunc(v, func(r rune) bool { return r < 'a' || r > 'z' }) {
+		if len(w) > 4 && !isPronounceableSeg(w) {
+			return false
+		}
+	}
+	return true
+}
+
 // IsAtlassianNoise matches only non-credential shapes for the Atlassian/JiraToken
 // built-in detectors: UUIDs and UUID fragments, mongo/hex object ids, all-lowercase
 // dictionary kebab keys, and dictionary camelCase identifiers. Real Atlassian tokens

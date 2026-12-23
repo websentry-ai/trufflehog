@@ -133,9 +133,6 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 		if rule := vendorStructuralRules[f.EntityType]; rule.match(f.raw) {
 			return true, rule.reason
 		}
-		if classify.IsUnusedPassword(f.raw) && plainLoginUsers(data, f.raw) {
-			return true, reasonVendorStructuralNoise
-		}
 		return false, ""
 	}
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
@@ -261,10 +258,29 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 	return found
 }
 
-// plainLoginUsers reports that every "//user:pw@" login holding pw has a short
-// lowercase username with at most three digits, so a token in the username slot is never hidden by a
-// dummy password beside it. Past 32 logins it gives up and the finding stays.
-func plainLoginUsers(data []byte, pw string) bool {
+// dummyLogin reports a login whose whole password is a never-working word and
+// whose username is plain (app:unused@...), so nothing in it can be a secret.
+// It covers a detector that reports the password alone and one that reports
+// the whole URL. Every login holding the password must qualify, and a second
+// '@' after it means the password runs on (fake@Real9x@host) and is kept.
+func dummyLogin(f analyzeResult, data []byte) bool {
+	pw := f.raw
+	if f.EntityType != customdetectors.URLLoginCredentialName {
+		i := strings.Index(f.raw, "://")
+		if i < 0 {
+			return false
+		}
+		userinfo, _, ok := strings.Cut(f.raw[i+3:], "@")
+		if !ok {
+			return false
+		}
+		if _, pw, ok = strings.Cut(userinfo, ":"); !ok {
+			return false
+		}
+	}
+	if !classify.IsUnusedPassword(pw) {
+		return false
+	}
 	slot := []byte(":" + pw + "@")
 	found := false
 	for off, n := 0, 0; n < 32; n++ {
@@ -274,23 +290,16 @@ func plainLoginUsers(data []byte, pw string) bool {
 		}
 		end := off + i
 		start := bytes.LastIndex(data[:end], []byte("//"))
-		if start < 0 || end-start-2 < 1 || end-start-2 > 24 {
+		if start < 0 || !classify.IsPlainUsername(string(data[start+2:end])) {
 			return false
 		}
-		user := data[start+2 : end]
-		digits := 0
-		for _, c := range user {
-			if c >= '0' && c <= '9' {
-				digits++
-			} else if !(c >= 'a' && c <= 'z' || c == '_' || c == '-' || c == '.') {
+		off = end + len(slot)
+		for host := off; host < len(data) && !isLinkDelimiter(rune(data[host])) && data[host] != '/'; host++ {
+			if data[host] == '@' {
 				return false
 			}
 		}
-		if digits > 3 {
-			return false
-		}
 		found = true
-		off = end + len(slot)
 	}
 	return false
 }
@@ -313,16 +322,20 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 	return false
 }
 
-// unescapeWindow bounds the text decoded around each occurrence.
-const unescapeWindow = 2048
-
-// unescapedAround returns the text around data[pos:pos+n] with string escapes
-// decoded (https:\/\/, \u0026, \n, \x0a), twice for doubly encoded text, so a
-// link inside tool output reads the same as a plain one. It also returns where
-// the value starts in that text. ok is false when the value begins inside an
-// escape, so its first bytes are not what the text says.
+// unescapedAround returns the run of text holding data[pos:pos+n], up to the
+// delimiters a link cannot cross, with string escapes decoded (https:\/\/,
+// \u0026, \n, \x0a), twice for doubly encoded text, so a link inside tool output
+// reads the same as a plain one. It also returns where the value starts in that
+// text. ok is false when the value begins inside an escape, so its first bytes
+// are not what the text says.
 func unescapedAround(data []byte, pos, n int) (out []byte, at int, ok bool) {
-	lo, hi := max(0, pos-unescapeWindow), min(len(data), pos+n+unescapeWindow)
+	lo, hi := pos, pos+n
+	for lo > 0 && !isLinkDelimiter(rune(data[lo-1])) {
+		lo--
+	}
+	for hi < len(data) && !isLinkDelimiter(rune(data[hi])) {
+		hi++
+	}
 	if bytes.IndexByte(data[lo:hi], '\\') < 0 || bytes.IndexByte(data[pos:pos+n], '\\') >= 0 {
 		return data, pos, true
 	}
@@ -406,11 +419,17 @@ func unescapeJSONOnce(data []byte) []byte {
 	return out
 }
 
+// isLinkDelimiter is a character a link cannot contain: a control or space
+// character, a quote, or a bracket or separator around it.
+func isLinkDelimiter(r rune) bool {
+	return r <= 0x20 || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
+}
+
 func inHTTPURL(data []byte, pos int) bool {
 	start := pos
 	for start > 0 {
 		r, size := utf8.DecodeLastRune(data[:start])
-		if r < 0x20 || strings.ContainsRune(" \"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r) {
+		if isLinkDelimiter(r) {
 			break
 		}
 		start -= size
