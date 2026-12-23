@@ -101,8 +101,9 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		})
 	}
 	for name, text := range map[string]string{
-		"tomorrow key": "TOMORROW_API_KEY=" + fakePassword(32, 31),
-		"maxmind key":  "maxmind account 482913 license " + fakePassword(16, 37),
+		"tomorrow key":             "TOMORROW_API_KEY=" + fakePassword(32, 31),
+		"maxmind key":              "maxmind account 482913 license " + fakePassword(16, 37),
+		"maxmind letters-only key": "maxmind account 482913 license " + "QaTow" + "EzRubIxKevo",
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.NotEmpty(t, scanTypes(s, text))

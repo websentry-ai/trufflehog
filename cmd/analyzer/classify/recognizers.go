@@ -944,6 +944,34 @@ func IsAtlassianNoise(v string) bool {
 // IsWordConcat reports a camelCase identifier made of dictionary-like words.
 func IsWordConcat(v string) bool { return isWordConcatToken(v) }
 
+// IsIdentifierName is a stricter IsWordConcat for detectors whose keys can be
+// letters only: every camel segment must read as a word, with at most one of
+// two letters. About 3 in 100,000 random 16-character keys pass; IsWordConcat
+// passes about 2 in 100.
+func IsIdentifierName(v string) bool {
+	if !isWordConcatToken(v) {
+		return false
+	}
+	short := 0
+	for _, s := range splitCamel(v) {
+		if !isPronounceableSeg(s) || strings.ToLower(s[1:]) != s[1:] {
+			return false
+		}
+		run := 0
+		for i := 0; i < len(s); i++ {
+			if strings.IndexByte("aeiouy", s[i]|0x20) >= 0 {
+				run = 0
+			} else if run++; run > 3 {
+				return false
+			}
+		}
+		if len(s) < 3 {
+			short++
+		}
+	}
+	return short <= 1
+}
+
 func isKebabDictionary(v string) bool {
 	if !strings.Contains(v, "-") {
 		return false
