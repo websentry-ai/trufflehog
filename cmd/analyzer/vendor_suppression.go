@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
@@ -44,7 +47,7 @@ var vendorStructuralRules = map[string]vendorRule{
 	"Onesignal":                            {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"URI":                                  {match: classify.IsPlaceholderURI, reason: reasonVendorStructuralNoise},
 	customdetectors.URLLoginCredentialName: {match: classify.IsPlaceholderPassword, reason: reasonVendorStructuralNoise},
-	"Azure":                                {match: func(v string) bool { return classify.IsCodeLike(v) || classify.IsFilePath(v) }, reason: reasonVendorStructuralCode},
+	"Azure":                                {match: classify.IsCodeLike, reason: reasonVendorStructuralCode},
 	"JDBC":                                 {match: classify.IsNonSecretConnString, reason: reasonVendorStructuralConnString},
 	"Docker":                               {match: classify.IsPlaceholderBasicAuth, reason: reasonVendorStructuralNoise},
 	"AsanaOauth":                           {match: isObjectLinkPath, reason: reasonVendorStructuralNoise},
@@ -115,7 +118,8 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 	}
 	digestAt := digestAtFor(f.raw)
 	if !strings.Contains(f.raw, "://") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
-		return (inHTTPURL(d, s) && !inUserinfoAt(d, s, len(f.raw))) || digestAt(d, s)
+		u, at := unescapedAround(d, s, len(f.raw))
+		return (inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw))) || digestAt(d, s)
 	}) {
 		return true, reasonVendorStructuralInURL
 	}
@@ -167,6 +171,10 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	}) {
 		return true, reasonVendorStructuralEmbedded
 	}
+	// A path made only of words is never a token, whatever detector read it.
+	if classify.IsFilePath(f.raw) && !credentialVetoed(data, f.raw) {
+		return true, reasonVendorStructuralCode
+	}
 	rule, ok := vendorStructuralRules[f.EntityType]
 	if !ok {
 		return false, ""
@@ -174,12 +182,16 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if !rule.match(f.raw) {
 		return false, ""
 	}
-	if rule.vetoable {
-		if !contextSuppressed(data, f.raw, alwaysBenignAt) || credentialSuffixLabeled(data, f.raw) {
-			return false, ""
-		}
+	if rule.vetoable && credentialVetoed(data, f.raw) {
+		return false, ""
 	}
 	return true, rule.reason
+}
+
+// credentialVetoed reports a value that sits in a credential context or after a
+// credential label, where a shape rule that can overlap a real key must not apply.
+func credentialVetoed(data []byte, raw string) bool {
+	return !contextSuppressed(data, raw, alwaysBenignAt) || credentialSuffixLabeled(data, raw)
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a
@@ -295,10 +307,72 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 	return false
 }
 
+// unescapeWindow bounds the text decoded around each occurrence.
+const unescapeWindow = 2048
+
+// unescapedAround returns the text around data[pos:pos+n] with JSON string
+// escapes decoded (https:\/\/, \u0026, \n), twice for doubly encoded text, so a
+// link inside tool output reads the same as a plain one. It also returns where
+// the value starts in that text. Text without escapes is returned as is.
+func unescapedAround(data []byte, pos, n int) ([]byte, int) {
+	lo, hi := max(0, pos-unescapeWindow), min(len(data), pos+n+unescapeWindow)
+	if bytes.IndexByte(data[lo:hi], '\\') < 0 || bytes.IndexByte(data[pos:pos+n], '\\') >= 0 {
+		return data, pos
+	}
+	before, after := data[lo:pos], data[pos+n:hi]
+	for range 2 {
+		before, after = unescapeJSONOnce(before), unescapeJSONOnce(after)
+	}
+	out := make([]byte, 0, len(before)+n+len(after))
+	out = append(append(append(out, before...), data[pos:pos+n]...), after...)
+	return out, len(before)
+}
+
+func unescapeJSONOnce(data []byte) []byte {
+	out := make([]byte, 0, len(data))
+	for i := 0; i < len(data); i++ {
+		if data[i] != '\\' || i+1 == len(data) {
+			out = append(out, data[i])
+			continue
+		}
+		switch c := data[i+1]; c {
+		case '/', '\\', '"':
+			out = append(out, c)
+		case 'n':
+			out = append(out, '\n')
+		case 't':
+			out = append(out, '\t')
+		case 'r':
+			out = append(out, '\r')
+		case 'b':
+			out = append(out, '\b')
+		case 'f':
+			out = append(out, '\f')
+		case 'u':
+			cp, err := strconv.ParseUint(string(data[i+2:min(i+6, len(data))]), 16, 32)
+			if err != nil || i+6 > len(data) {
+				out = append(out, data[i], c)
+				i++
+				continue
+			}
+			out = utf8.AppendRune(out, rune(cp))
+			i += 4
+		default:
+			out = append(out, data[i], c)
+		}
+		i++
+	}
+	return out
+}
+
 func inHTTPURL(data []byte, pos int) bool {
 	start := pos
-	for start > 0 && !strings.ContainsRune(" \t\r\n\"'`<>()[]{},;|", rune(data[start-1])) {
-		start--
+	for start > 0 {
+		r, size := utf8.DecodeLastRune(data[:start])
+		if r < 0x20 || strings.ContainsRune(" \"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r) {
+			break
+		}
+		start -= size
 	}
 	prefix := strings.ToLower(string(data[start:pos]))
 	return strings.Contains(prefix, "http://") || strings.Contains(prefix, "https://")
