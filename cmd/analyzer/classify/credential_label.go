@@ -20,8 +20,8 @@ var (
 	// assigned is a name set to the value with "=": `DEPLOY_REF="`.
 	assigned = regexp.MustCompile(`[^:=]==?>?[\s\\"'\[({]*$`)
 	// curlUser is the login slot of curl, where a key is the user or its password:
-	// `-u `, `-u jo@acme.io:`.
-	curlUser = regexp.MustCompile(`\bcurl\s(?:(?:[^\n]|\\\n)*\s)?(?:-u|--user)[\s=]*["']?(?:[^\s:"']+:)?$`)
+	// `-u `, `-u jo@acme.io:`, `-u jo:"`.
+	curlUser = regexp.MustCompile(`\bcurl\s(?:(?:[^\n]|\\\n)*\s)?(?:-u|--user)[\s=]*["']?(?:[^\s:"']+["']?:["']?)?$`)
 	// basicAuth is the password slot of an HTTP client: `auth=(user, "<key>")`, `HTTPBasicAuth(user, "<key>")`.
 	basicAuth = regexp.MustCompile(`(?i)\b(?:auth\s*=\s*|\w*BasicAuth)\([^()\n,]+,\s*["']$`)
 	// purpose says what a key is for: "the api key for my project: ", "the key for honeycomb is ".

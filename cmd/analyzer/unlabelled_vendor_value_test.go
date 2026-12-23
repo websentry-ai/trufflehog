@@ -250,6 +250,8 @@ func TestLabelledVendorValueIsReported(t *testing.T) {
 		"api_keys:\n  honeycomb:\n    production: " + hex32,
 		"api_keys:\n  honeycomb:\n    primary: " + hex32,
 		"honeycomb_api_keys: [vault, retired, " + hex32 + "]",
+		"honeycomb_api_keys: # active\n  - " + hex32 + " # prod",
+		"curl https://hub-cloud.browserstack.com -u buildrunner:\"" + mix32[:20] + "\"",
 		"fastly.purge(key=\"" + mix32 + "\")",
 		"## API keys\n\n- Honeycomb: " + hex32,
 		"here are the api keys\nhoneycomb: " + hex32,
@@ -315,6 +317,17 @@ func TestATokenOfItsOwnIsNoClientSecret(t *testing.T) {
 	found := scanVendors(t, doc)
 	require.Len(t, found, 1)
 	require.Equal(t, "Github", found[0].EntityType)
+}
+
+// A commit beside an OAuth client's secret is not that client's id.
+func TestACommitBesideAClientSecretIsNoClientID(t *testing.T) {
+	sha := hex40[:20]
+	doc := "GITHUB_HEAD_SHA=" + sha + "\nGITHUB_CLIENT_SECRET=" + hex32 + hex32[:8]
+	for _, r := range scanVendors(t, doc) {
+		require.NotEqual(t, sha, doc[r.Start:r.End])
+	}
+	doc = "GITHUB_CLIENT_ID=" + sha + "\nGITHUB_CLIENT_SECRET=" + hex32 + hex32[:8]
+	require.NotEmpty(t, scanVendors(t, doc))
 }
 
 // About 1 in 25 AWS ids holds no digit.

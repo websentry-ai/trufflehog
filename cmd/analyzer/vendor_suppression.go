@@ -319,6 +319,9 @@ func holdsKeyword(d detectors.Detector, raw string) bool {
 // clientSecretName is the name of an OAuth client's secret, right before its value.
 var clientSecretName = regexp.MustCompile(`(?i)client[\s_-]*secret\w*[\s"':=]*$`)
 
+// hashName names a commit or a checksum, right before its value: GITHUB_HEAD_SHA=.
+var hashName = regexp.MustCompile(`(?i)(?:sha\d*|commit|hash|revision|slug|digest)[\s"':=]*$`)
+
 // clientIDName and clientSecretValue find an OAuth pair whose detector reports the id alone
 // (Instamojo). Both names start the same: INSTAMOJO_CLIENT_ID, INSTAMOJO_CLIENT_SECRET.
 var (
@@ -330,20 +333,29 @@ var (
 // value follows a label naming it a credential, or the secret it is paired with does. One pass over the text serves every
 // finding, because a log can hold thousands of ids.
 func markLabelled(data []byte, findings []analyzeResult) {
-	seen, labelled, isClientSecret, isPart := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
-	names := map[string]string{} // the line up to a labelled value, and the line that heads it
-	lengths := map[int]bool{}
+	seen, labelled, isClientSecret, isPart, isHash := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	names := map[string]string{}        // the line up to a labelled value, and the line that heads it
+	wanted := map[string]map[int]bool{} // the first bytes of each value, and the lengths of the values they start
+	start := func(v string) string { return v[:min(len(v), 8)] }
+	want := func(v string) {
+		if wanted[start(v)] == nil {
+			wanted[start(v)] = map[int]bool{}
+		}
+		wanted[start(v)][len(v)] = true
+	}
 	entityOf := map[string]string{} // the detector that reports a value on its own
 	for _, f := range findings {
 		entityOf[f.raw] = f.EntityType
 		if !f.vendorWordOnly {
 			continue
 		}
-		seen[f.raw], lengths[len(f.raw)] = false, true
+		seen[f.raw] = false
+		want(f.raw)
 		for _, part := range f.parts {
 			// A server's address is no secret, and each has a length of its own.
 			if part != "" && !strings.Contains(part, "://") {
-				seen[part], isPart[part], lengths[len(part)] = false, true, true
+				seen[part], isPart[part] = false, true
+				want(part)
 			}
 		}
 	}
@@ -352,14 +364,21 @@ func markLabelled(data []byte, findings []analyzeResult) {
 	for _, m := range clientSecretValue.FindAllStringSubmatch(text, -1) {
 		hasClientSecret[strings.ToLower(m[1])] = true
 	}
-	for n := range lengths {
-		for s := 0; s+n <= len(text); s++ {
-			// A piece of a longer value is another value. This also spares most places the lookup.
-			if (s+n < len(text) && isAlnumByte(text[s+n])) || (s > 0 && isAlnumByte(text[s-1]) && !strings.HasSuffix(text[:s-1], `\`)) {
+	starts := map[int]bool{}
+	for v := range wanted {
+		starts[len(v)] = true
+	}
+	for s := range len(text) {
+		// A piece of a longer value is another value.
+		if s > 0 && isAlnumByte(text[s-1]) && !strings.HasSuffix(text[:s-1], `\`) {
+			continue
+		}
+		for _, n := range lengthsAt(text[s:], starts, wanted) {
+			if s+n > len(text) || (s+n < len(text) && isAlnumByte(text[s+n])) {
 				continue
 			}
 			v := text[s : s+n]
-			if _, wanted := seen[v]; !wanted || (labelled[v] && !isPart[v]) {
+			if _, isWanted := seen[v]; !isWanted || (labelled[v] && !isPart[v]) {
 				continue
 			}
 			seen[v] = true
@@ -369,6 +388,7 @@ func markLabelled(data []byte, findings []analyzeResult) {
 			if id := clientIDName.FindStringSubmatch(before); id != nil && len(hasClientSecret) > 0 {
 				isLabel = isLabel || hasClientSecret[strings.ToLower(id[1])]
 			}
+			isHash[v] = isHash[v] || hashName.MatchString(before)
 			if !isLabel || (startsLine(before) && hasWords(text[s+n:])) {
 				continue
 			}
@@ -387,9 +407,20 @@ func markLabelled(data []byte, findings []analyzeResult) {
 			// PUSHER_APP_SECRET is the secret of a Pusher app id; SESSION_SECRET, GITHUB_WEBHOOK_SECRET and a
 			// GITHUB_API_TOKEN that is a finding of its own are not.
 			ofVendor := !strings.Contains(names[part], "webhook") && (entityOf[part] == "" || entityOf[part] == f.EntityType) && slices.ContainsFunc(f.keywords, func(k string) bool { return strings.Contains(names[part], strings.ToLower(k)) })
-			findings[i].labelled = findings[i].labelled || (f.vendorWordOnly && (isClientSecret[part] || ofVendor))
+			findings[i].labelled = findings[i].labelled || (f.vendorWordOnly && !isHash[f.raw] && (isClientSecret[part] || ofVendor))
 		}
 	}
+}
+
+// lengthsAt is the lengths of the wanted values that text may start with.
+func lengthsAt(text string, starts map[int]bool, wanted map[string]map[int]bool) []int {
+	var lengths []int
+	for n := range starts {
+		if n <= len(text) {
+			lengths = slices.AppendSeq(lengths, maps.Keys(wanted[text[:n]]))
+		}
+	}
+	return lengths
 }
 
 // startsLine and hasWords find a line of its own, such as "<commit> fix the login" in
@@ -403,6 +434,7 @@ func startsLine(before string) bool {
 
 func hasWords(after string) bool {
 	line, _, _ := strings.Cut(after[:min(len(after), 80)], "\n")
+	line, _, _ = strings.Cut(line, " # ") // a comment, not "#123"
 	return strings.ContainsFunc(line, unicode.IsLetter)
 }
 
