@@ -72,6 +72,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"encoded em space":   `{"output":"docs ` + link + `\u2003paypal_client=` + key + `"}`,
 		"raw separator":      "docs https://docs.acme.io\u2028paypal_client=" + key,
 		"python hex newline": "docs https://docs.acme.io\\x0apaypal_client=" + key,
+		"long link newline":  `{"output":"docs https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\npaypal_client=` + key + `"}`,
 		"plain link newline": `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -108,6 +109,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 			require.NotEmpty(t, entitiesOver(t, s, text, pw))
 		})
 	}
+	// A real password in the query is kept beside a dummy login.
+	require.NotEmpty(t, scanTypes(s, "JDBC=jdbc:mysql://app:fake@db.acme.io:3306/app?user=app&password="+pw))
 	// A password that runs on past an unencoded '@' is kept.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@"+pw+"@ci.acme.io/hook"))
 	// A random letters-only username is kept.

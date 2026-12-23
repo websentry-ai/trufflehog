@@ -261,7 +261,8 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // dummyLogin reports a login whose whole password is a never-working word and
 // whose username is plain (app:unused@...), so nothing in it can be a secret.
 // It covers a detector that reports the password alone and one that reports
-// the whole URL. Every login holding the password must qualify, and a second
+// the whole URL, when nothing but host and path follows (a query can carry a
+// real password). Every login holding the password must qualify, and a second
 // '@' after it means the password runs on (fake@Real9x@host) and is kept.
 func dummyLogin(f analyzeResult, data []byte) bool {
 	pw := f.raw
@@ -270,8 +271,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if i < 0 {
 			return false
 		}
-		userinfo, _, ok := strings.Cut(f.raw[i+3:], "@")
-		if !ok {
+		userinfo, rest, ok := strings.Cut(f.raw[i+3:], "@")
+		if !ok || strings.ContainsAny(rest, "?;&@") {
 			return false
 		}
 		if _, pw, ok = strings.Cut(userinfo, ":"); !ok {
@@ -337,8 +338,11 @@ func unescapedAround(data []byte, pos, n int) (out []byte, at int, ok bool) {
 		hi++
 	}
 	before := data[lo:pos]
+	// A run cut at maxLinkRun is decoded even without a scheme in view, so the
+	// scan never crosses an escaped line break toward a link further back.
+	cut := lo > 0 && !isLinkDelimiterByte(data[lo-1])
 	if bytes.IndexByte(data[lo:hi], '\\') < 0 || bytes.IndexByte(data[pos:pos+n], '\\') >= 0 ||
-		!bytes.Contains(bytes.ToLower(before), []byte("http")) {
+		!cut && !bytes.Contains(bytes.ToLower(before), []byte("http")) {
 		return data, pos, true
 	}
 	after := data[pos+n : hi]
