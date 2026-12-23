@@ -55,11 +55,14 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 	s := lookalikeScanner(t)
 	key := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	for name, text := range map[string]string{
-		"login slot":                     `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
-		"outside link":                   `{"output":"paypal client ` + key + ` see https:\/\/docs.acme.io\/setup"}`,
-		"line after an escaped link":     `{"output":"docs https:\/\/docs.acme.io\npaypal_client=` + key + `"}`,
-		"after an encoded angle bracket": `{"output":"\u003ca href=https:\/\/docs.acme.io\u003epaypal_client=` + key + `\u003c\/a\u003e"}`,
-		"line after a plain link":        `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
+		"login slot":                      `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
+		"outside link":                    `{"output":"paypal client ` + key + ` see https:\/\/docs.acme.io\/setup"}`,
+		"line after an escaped link":      `{"output":"docs https:\/\/docs.acme.io\npaypal_client=` + key + `"}`,
+		"after an encoded angle bracket":  `{"output":"\u003ca href=https:\/\/docs.acme.io\u003epaypal_client=` + key + `\u003c\/a\u003e"}`,
+		"after an encoded line separator": `{"output":"docs https:\/\/docs.acme.io\u2028paypal_client=` + key + `"}`,
+		"after an encoded form feed":      `{"output":"docs https:\/\/docs.acme.io\fpaypal_client=` + key + `"}`,
+		"after an encoded paren":          `{"output":"(docs https:\/\/docs.acme.io\u0029paypal_client=` + key + `"}`,
+		"line after a plain link":         `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Contains(t, scanTypes(s, text), "PaypalOauth")

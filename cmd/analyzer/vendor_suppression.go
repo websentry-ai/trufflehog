@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
@@ -264,22 +265,32 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 	return false
 }
 
-// escapedDelimiters are the \uXXXX forms JSON encoders write for link-ending bytes.
-var escapedDelimiters = map[string]bool{
-	"0022": true, "0027": true, "003c": true, "003e": true, "0060": true,
-	"0020": true, "000a": true, "000d": true, "0009": true,
-}
+const urlDelimiters = " \t\r\n\"'`<>()[]{},;|"
 
-// inHTTPURL also reads links whose slashes were escaped by JSON encoding
-// (https:\/\/). An encoded line break, tab, quote or angle bracket ends the link.
+func isURLByte(c byte) bool { return c > 0x20 && c < 0x7f && strings.IndexByte(urlDelimiters, c) < 0 }
+
+// inHTTPURL also reads links written inside JSON strings (https:\/\/). Walking
+// back, it passes only escapes that stand for a URL character; any other escape,
+// such as an encoded line break or bracket, ends the link.
 func inHTTPURL(data []byte, pos int) bool {
 	start := pos
-	for start > 0 && !strings.ContainsRune(" \t\r\n\"'`<>()[]{},;|", rune(data[start-1])) {
-		if c := data[start-1]; start >= 2 && data[start-2] == '\\' && (c == 'n' || c == 'r' || c == 't') {
-			break
+	for start > 0 && isURLByte(data[start-1]) {
+		if start >= 6 && data[start-6] == '\\' && data[start-5] == 'u' {
+			cp, err := strconv.ParseUint(string(data[start-4:start]), 16, 16)
+			if err == nil {
+				if cp >= 0x80 || !isURLByte(byte(cp)) {
+					break
+				}
+				start -= 6
+				continue
+			}
 		}
-		if start >= 6 && data[start-6] == '\\' && data[start-5] == 'u' && escapedDelimiters[strings.ToLower(string(data[start-4:start]))] {
-			break
+		if start >= 2 && data[start-2] == '\\' {
+			if strings.IndexByte(`/\_-`, data[start-1]) < 0 {
+				break
+			}
+			start -= 2
+			continue
 		}
 		start--
 	}
