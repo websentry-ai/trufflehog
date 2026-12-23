@@ -494,7 +494,7 @@ var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key
 
 // camelKeyLabelPat matches a camelCase key label (tomorrowKey =, setTomorrowKey(, LicenseKey <value>,
 // maxmindLicense =), which the case-blind patterns above must skip to stay out of monkey= and turkey=.
-var camelKeyLabelPat = regexp.MustCompile("[a-z0-9](?:Key|License)(?:\\\\*[\"'`\\]])*\\s*(?::\\s*\\w+\\s*)?(?::=|=>|[:=(]|\\s)\\s*(?:\\\\*[\"'`])?\\s*$")
+var camelKeyLabelPat = regexp.MustCompile("[A-Za-z0-9](?:Key|License)(?:\\\\*[\"'`\\]])*\\s*(?::\\s*\\w+\\s*)?(?::=|=>|[:=(]|\\s)\\s*(?:\\\\*[\"'`])?\\s*$")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)

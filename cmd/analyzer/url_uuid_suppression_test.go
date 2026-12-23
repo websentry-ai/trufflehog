@@ -18,6 +18,7 @@ func TestVendorSuppressesInURLAndUUID(t *testing.T) {
 		{"sha in ref query", "Hunter", sha, "see https://api.github.com/repos/hunter-org/x/contents/a.py?ref=" + sha, true},
 		{"in json string", "Hunter", sha, `{"url": "https://github.com/hunter/x/blob/` + sha + `/a.py"}`, true},
 		{"labelled query value", "Hunter", sha, "https://example.com/x?api_key=" + sha, true},
+		{"namespaced id in url", "Hunter", "ns:" + sha, "see https://x.io/p/ns:" + sha + "/a", true},
 		{"labelled query value before an escape", "Hunter", sha, `{"output":"see https://example.com/x?api_key=` + sha + `\nnext"}`, true},
 		{"uuid in url", "NpmToken", uuid, "https://example.com/pkg/" + uuid, true},
 		{"bare uuid", "NpmToken", uuid, "branch npm-" + uuid, true},

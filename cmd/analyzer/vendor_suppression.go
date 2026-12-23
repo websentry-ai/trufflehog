@@ -43,7 +43,7 @@ type vendorRule struct {
 var vendorStructuralRules = map[string]vendorRule{
 	"JiraToken":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Atlassian":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
-	"Box":                                  {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true, nameShaped: true},
+	"Box":                                  {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true},
 	"TomorrowIO":                           {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, nameShaped: true},
 	"MaxMindLicense":                       {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, nameShaped: true},
 	"Privacy":                              {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
@@ -120,8 +120,10 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 		return true, reasonVendorStructuralUUID
 	}
 	digestAt := digestAtFor(f.raw)
-	// A value holding a colon pairs an id with a secret (123456:AA…, a URL); an id or digest never does.
-	if !strings.Contains(f.raw, ":") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
+	// A numeric id before a colon pairs it with a secret (123456:AA…), which a link does not hide.
+	botID, _, paired := strings.Cut(f.raw, ":")
+	paired = paired && botID != "" && strings.Trim(botID, "0123456789") == ""
+	if !strings.Contains(f.raw, "://") && !paired && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
 		u, at, ok := unescapedAround(d, s, len(f.raw))
 		// In a link only decoding reveals, a query value (?auth=, ?sig=) stays reported as before; only path parts are dropped.
 		queryValue := ok && at > 0 && u[at-1] == '=' && !inHTTPURL(d, s)
@@ -294,9 +296,9 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return true
 		}
 		// Elsewhere only as part of a longer name (unusedHosts); standing alone, after an escape
-		// (\nfake, \u0020fake) or a -p flag, it may be another password.
+		// (\nfake, \u003dfake) or a -p flag, it may be another password.
 		standsAfter := s < 1 || !isIdentByte(d[s-1]) || s >= 2 && (escapedBreak(d, s-2) || string(d[s-2:s]) == "-p") ||
-			s >= 4 && escapedBreak(d, s-4) || s >= 6 && escapedBreak(d, s-6)
+			s >= 4 && string(d[s-4:s-2]) == `\x` || s >= 6 && string(d[s-6:s-4]) == `\u`
 		return !standsAfter || e < len(d) && isIdentByte(d[e])
 	}) {
 		return false
