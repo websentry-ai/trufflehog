@@ -265,11 +265,11 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 }
 
 // inHTTPURL also reads links whose slashes were escaped by JSON encoding
-// (https:\/\/). Any other escape, such as an encoded newline, ends the link.
+// (https:\/\/). An encoded line break or tab (\n, \r, \t) ends the link.
 func inHTTPURL(data []byte, pos int) bool {
 	start := pos
 	for start > 0 && !strings.ContainsRune(" \t\r\n\"'`<>()[]{},;|", rune(data[start-1])) {
-		if c := data[start-1]; start >= 2 && data[start-2] == '\\' && c != '/' && c != '\\' {
+		if c := data[start-1]; start >= 2 && data[start-2] == '\\' && (c == 'n' || c == 'r' || c == 't') {
 			break
 		}
 		start--

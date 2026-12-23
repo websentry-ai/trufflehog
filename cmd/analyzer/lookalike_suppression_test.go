@@ -35,9 +35,11 @@ func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
 	docID := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	plain := "https://docs.example-docs.com/document/d/" + docID + "/edit"
 	for name, url := range map[string]string{
-		"plain":          plain,
-		"json escaped":   `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
-		"double escaped": `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
+		"plain":              plain,
+		"json escaped":       `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
+		"escaped ampersand":  `https:\/\/api.acme.io\/x?a=1\u0026doc=` + docID,
+		"escaped underscore": `https://docs.example-docs.com/some\_path/` + docID,
+		"double escaped":     `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := `{"output":"paypal_payment_event_handler spec: ` + url + `"}`
