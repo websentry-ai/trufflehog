@@ -118,8 +118,8 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 	}
 	digestAt := digestAtFor(f.raw)
 	if !strings.Contains(f.raw, "://") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
-		u, at := unescapedAround(d, s, len(f.raw))
-		return (inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw))) || digestAt(d, s)
+		u, at, ok := unescapedAround(d, s, len(f.raw))
+		return ok && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) || digestAt(d, s)
 	}) {
 		return true, reasonVendorStructuralInURL
 	}
@@ -262,7 +262,7 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 }
 
 // plainLoginUsers reports that every "//user:pw@" login holding pw has a short
-// lowercase username, so a token in the username slot is never hidden by a
+// lowercase username with at most three digits, so a token in the username slot is never hidden by a
 // dummy password beside it. Past 32 logins it gives up and the finding stays.
 func plainLoginUsers(data []byte, pw string) bool {
 	slot := []byte(":" + pw + "@")
@@ -278,10 +278,16 @@ func plainLoginUsers(data []byte, pw string) bool {
 			return false
 		}
 		user := data[start+2 : end]
+		digits := 0
 		for _, c := range user {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+			if c >= '0' && c <= '9' {
+				digits++
+			} else if !(c >= 'a' && c <= 'z' || c == '_' || c == '-' || c == '.') {
 				return false
 			}
+		}
+		if digits > 3 {
+			return false
 		}
 		found = true
 		off = end + len(slot)
@@ -310,22 +316,53 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 // unescapeWindow bounds the text decoded around each occurrence.
 const unescapeWindow = 2048
 
-// unescapedAround returns the text around data[pos:pos+n] with JSON string
-// escapes decoded (https:\/\/, \u0026, \n), twice for doubly encoded text, so a
+// unescapedAround returns the text around data[pos:pos+n] with string escapes
+// decoded (https:\/\/, \u0026, \n, \x0a), twice for doubly encoded text, so a
 // link inside tool output reads the same as a plain one. It also returns where
-// the value starts in that text. Text without escapes is returned as is.
-func unescapedAround(data []byte, pos, n int) ([]byte, int) {
+// the value starts in that text. ok is false when the value begins inside an
+// escape, so its first bytes are not what the text says.
+func unescapedAround(data []byte, pos, n int) (out []byte, at int, ok bool) {
 	lo, hi := max(0, pos-unescapeWindow), min(len(data), pos+n+unescapeWindow)
 	if bytes.IndexByte(data[lo:hi], '\\') < 0 || bytes.IndexByte(data[pos:pos+n], '\\') >= 0 {
-		return data, pos
+		return data, pos, true
+	}
+	if endsInEscape(data[lo:pos]) {
+		return nil, 0, false
 	}
 	before, after := data[lo:pos], data[pos+n:hi]
 	for range 2 {
 		before, after = unescapeJSONOnce(before), unescapeJSONOnce(after)
 	}
-	out := make([]byte, 0, len(before)+n+len(after))
+	out = make([]byte, 0, len(before)+n+len(after))
 	out = append(append(append(out, before...), data[pos:pos+n]...), after...)
-	return out, len(before)
+	return out, len(before), true
+}
+
+// endsInEscape reports text cut off inside an escape: an unpaired trailing
+// backslash, or \u or \x still short of its hex digits.
+func endsInEscape(b []byte) bool {
+	run := 0
+	for i := len(b) - 1; i >= 0 && b[i] == '\\'; i-- {
+		run++
+	}
+	if run%2 == 1 {
+		return true
+	}
+	for k := 1; k <= 4 && k < len(b); k++ {
+		if c := b[len(b)-k]; c == 'u' || c == 'x' {
+			return b[len(b)-k-1] == '\\' && isHex(b[len(b)-k+1:])
+		}
+	}
+	return false
+}
+
+func isHex(b []byte) bool {
+	for _, c := range b {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", rune(c)) {
+			return false
+		}
+	}
+	return true
 }
 
 func unescapeJSONOnce(data []byte) []byte {
@@ -348,15 +385,19 @@ func unescapeJSONOnce(data []byte) []byte {
 			out = append(out, '\b')
 		case 'f':
 			out = append(out, '\f')
-		case 'u':
-			cp, err := strconv.ParseUint(string(data[i+2:min(i+6, len(data))]), 16, 32)
-			if err != nil || i+6 > len(data) {
+		case 'u', 'x':
+			w := 4
+			if c == 'x' {
+				w = 2
+			}
+			if i+2+w > len(data) || !isHex(data[i+2:i+2+w]) {
 				out = append(out, data[i], c)
 				i++
 				continue
 			}
+			cp, _ := strconv.ParseUint(string(data[i+2:i+2+w]), 16, 32)
 			out = utf8.AppendRune(out, rune(cp))
-			i += 4
+			i += w
 		default:
 			out = append(out, data[i], c)
 		}

@@ -67,6 +67,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"encoded separator":  `{"output":"docs ` + link + `\u2028paypal_client=` + key + `"}`,
 		"encoded em space":   `{"output":"docs ` + link + `\u2003paypal_client=` + key + `"}`,
 		"raw separator":      "docs https://docs.acme.io\u2028paypal_client=" + key,
+		"python hex newline": "docs https://docs.acme.io\\x0apaypal_client=" + key,
 		"plain link newline": `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -99,6 +100,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		})
 	}
 	// A token in the username is kept whatever the password says.
+	require.NotEmpty(t, scanTypes(s, "GIT=ssh://a1b2c3d4e5f6a7b8c9d0e1f2:fake@git.acme.io/repo"))
 	require.NotEmpty(t, scanTypes(s, "GIT=https://"+fakePassword(64, 43)+":invalid@git.acme.io/org/repo.git"))
 	require.Contains(t, scanTypes(s, "GIT=https://"+fakePassword(40, 41)+":unused@git.acme.io/org/repo.git"), "URI")
 }
@@ -146,4 +148,14 @@ func TestLookalike_UnusedWordsStayOutOfBasicAuth(t *testing.T) {
 	auth := base64.StdEncoding.EncodeToString([]byte("deploy:fake"))
 	require.False(t, classify.IsPlaceholderBasicAuth(auth))
 	require.True(t, classify.IsUnusedPassword("Unused"))
+}
+
+// A value that starts inside an escape is not read as part of the link before it.
+func TestLookalike_ValueStartingInsideAnEscapeIsKept(t *testing.T) {
+	key := fakePassword(40, 47)
+	for escape, raw := range map[string]string{`\n`: "n" + key, `\u0020`: "0020" + key} {
+		text := `{"output":"docs https:\/\/docs.acme.io` + escape + key + `"}`
+		got, _ := decideURLAndUUID(analyzeResult{EntityType: "PaypalOauth", raw: raw}, []byte(text))
+		require.False(t, got, escape)
+	}
 }
