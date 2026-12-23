@@ -38,11 +38,13 @@ var vendorStructuralRules = map[string]vendorRule{
 	"JiraToken":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Atlassian":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Box":                                  {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true},
+	"TomorrowIO":                           {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true},
+	"MaxMindLicense":                       {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Privacy":                              {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"Onesignal":                            {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"URI":                                  {match: classify.IsPlaceholderURI, reason: reasonVendorStructuralNoise},
 	customdetectors.URLLoginCredentialName: {match: classify.IsPlaceholderPassword, reason: reasonVendorStructuralNoise},
-	"Azure":                                {match: classify.IsCodeLike, reason: reasonVendorStructuralCode},
+	"Azure":                                {match: func(v string) bool { return classify.IsCodeLike(v) || classify.IsFilePath(v) }, reason: reasonVendorStructuralCode},
 	"JDBC":                                 {match: classify.IsNonSecretConnString, reason: reasonVendorStructuralConnString},
 	"Docker":                               {match: classify.IsPlaceholderBasicAuth, reason: reasonVendorStructuralNoise},
 	"AsanaOauth":                           {match: isObjectLinkPath, reason: reasonVendorStructuralNoise},
@@ -262,11 +264,12 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 	return false
 }
 
+// inHTTPURL also reads links whose slashes were escaped by JSON encoding (https:\/\/).
 func inHTTPURL(data []byte, pos int) bool {
 	start := pos
 	for start > 0 && !strings.ContainsRune(" \t\r\n\"'`<>()[]{},;|", rune(data[start-1])) {
 		start--
 	}
-	prefix := strings.ToLower(string(data[start:pos]))
+	prefix := strings.ToLower(strings.ReplaceAll(string(data[start:pos]), "\\", ""))
 	return strings.Contains(prefix, "http://") || strings.Contains(prefix, "https://")
 }

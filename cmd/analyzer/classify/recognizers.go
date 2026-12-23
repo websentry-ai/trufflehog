@@ -752,6 +752,24 @@ func isPlainSettingValue(key, val string) bool {
 	return false
 }
 
+// IsFilePath matches an absolute or home-relative path made of letter-only
+// names (/Users/jdoe/projects/app). A random key holds digits, so it never does.
+func IsFilePath(v string) bool {
+	if !strings.HasPrefix(v, "/") && !strings.HasPrefix(v, "~/") {
+		return false
+	}
+	if strings.Count(v, "/") < 3 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '/' || c == '~' || c == '.' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 func IsCodeLike(v string) bool {
 	return codeDelimPat.MatchString(v) || dottedIdentPat.MatchString(v)
 }
@@ -839,7 +857,12 @@ func IsPlaceholderURI(v string) bool {
 	if at < 0 {
 		return false
 	}
-	return placeholderUserinfo[strings.ToLower(rest[:at])]
+	userinfo := rest[:at]
+	if placeholderUserinfo[strings.ToLower(userinfo)] {
+		return true
+	}
+	_, pw, ok := strings.Cut(userinfo, ":")
+	return ok && IsPlaceholderPassword(pw)
 }
 
 var placeholderUserinfo = map[string]bool{
@@ -892,6 +915,7 @@ func IsPlaceholderPassword(v string) bool {
 var placeholderWords = map[string]bool{
 	"example": true, "redacted": true, "placeholder": true, "dummy": true, "sample": true, "changeme": true,
 	"replace": true, "yourkey": true, "yourtoken": true, "yourpassword": true, "xxxx": true,
+	"unused": true, "fake": true, "invalid": true,
 }
 
 // The password halves of placeholderUserinfo, plus the defaults of local brokers,

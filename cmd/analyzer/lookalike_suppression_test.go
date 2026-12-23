@@ -1,0 +1,118 @@
+package main
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func lookalikeScanner(t *testing.T) *scanner {
+	t.Helper()
+	cfg := defaultScannerConfig()
+	cfg.genericSecretsEnabled = false
+	cfg.entropyProximityEnabled = false
+	cfg.mode = suppressionEnforce
+	cfg.vendorMode = suppressionEnforce
+	s, err := buildScanner(cfg)
+	require.NoError(t, err)
+	return s
+}
+
+func scanTypes(s *scanner, text string) []string {
+	var types []string
+	for _, f := range s.scan(context.Background(), []byte(text), 0.75) {
+		types = append(types, f.EntityType)
+	}
+	return types
+}
+
+// A document id inside a link is not a credential, also when the tool output
+// carrying the link was JSON-encoded and its slashes escaped.
+func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
+	s := lookalikeScanner(t)
+	// The shape the PayPal detector reads as both its client id and its secret.
+	docID := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
+	plain := "https://docs.example-docs.com/document/d/" + docID + "/edit"
+	for name, url := range map[string]string{
+		"plain":          plain,
+		"json escaped":   `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
+		"double escaped": `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			text := `{"output":"paypal_payment_event_handler spec: ` + url + `"}`
+			require.Empty(t, scanTypes(s, text), "a doc id in a link is not a secret")
+		})
+	}
+}
+
+// A secret in the login slot of an escaped URL, or outside any link, is still reported.
+func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
+	s := lookalikeScanner(t)
+	key := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
+	for name, text := range map[string]string{
+		"login slot":   `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
+		"outside link": `{"output":"paypal client ` + key + ` see https:\/\/docs.acme.io\/setup"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Contains(t, scanTypes(s, text), "PaypalOauth")
+		})
+	}
+}
+
+func TestLookalike_DummyDatabasePasswords(t *testing.T) {
+	s := lookalikeScanner(t)
+	dropped := map[string]string{
+		"unused password":  "_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'",
+		"fake password":    "PROXY=https://admin:fake;tok@proxy.acme.io:8080",
+		"invalid password": "DATABASE_URL=mysql://svc:invalid@localhost/app",
+	}
+	for name, text := range dropped {
+		t.Run(name, func(t *testing.T) {
+			require.Empty(t, scanTypes(s, text))
+		})
+	}
+	pw := fakePassword(18, 23)
+	kept := map[string]string{
+		"real password":            "DATABASE_URL=postgresql://app:" + pw + "@127.0.0.1:5432/app",
+		"word glued to a real one": "DATABASE_URL=postgresql://app:unused" + pw + "@db.acme.io/app",
+	}
+	for name, text := range kept {
+		t.Run(name, func(t *testing.T) {
+			require.NotEmpty(t, entitiesOver(t, s, text, pw))
+		})
+	}
+}
+
+// Class and field names next to a vendor keyword are not that vendor's key.
+func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
+	s := lookalikeScanner(t)
+	for name, text := range map[string]string{
+		"tomorrow class import": "import { tomorrowRange } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
+		"maxmind json field":    `{"maxmindAsn": 13977, "dbipCountryCodes": "FL"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Empty(t, scanTypes(s, text))
+		})
+	}
+	for name, text := range map[string]string{
+		"tomorrow key": "TOMORROW_API_KEY=" + fakePassword(32, 31),
+		"maxmind key":  "maxmind account 482913 license " + fakePassword(16, 37),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NotEmpty(t, scanTypes(s, text))
+		})
+	}
+}
+
+func TestLookalike_AzureFilePathIsNotASecret(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"/Users/jdoe/projects/frontend-app": true,
+		"~/work/checkout/service":           true,
+		"/aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq":   false,
+		"Abc@def*ghi;jkl:mno[pqr]stu^vwx1":  false,
+	} {
+		got, _ := decideVendorSuppression(analyzeResult{EntityType: "Azure", raw: raw}, []byte("azure "+raw))
+		require.Equal(t, want, got, raw)
+	}
+}
