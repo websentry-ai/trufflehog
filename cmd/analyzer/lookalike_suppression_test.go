@@ -64,7 +64,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	s := lookalikeScanner(t)
 	dropped := map[string]string{
 		"unused password":  "_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'",
-		"fake password":    "PROXY=https://admin:fake;tok@proxy.acme.io:8080",
+		"fake password":    "PROXY=https://admin:fake@proxy.acme.io:8080",
 		"invalid password": "DATABASE_URL=mysql://svc:invalid@localhost/app",
 	}
 	for name, text := range dropped {
@@ -76,6 +76,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	kept := map[string]string{
 		"real password":            "DATABASE_URL=postgresql://app:" + pw + "@127.0.0.1:5432/app",
 		"word glued to a real one": "DATABASE_URL=postgresql://app:unused" + pw + "@db.acme.io/app",
+		"word beside a real one":   "DATABASE_URL=postgresql://app:invalid-" + pw + "@db.acme.io/app",
 	}
 	for name, text := range kept {
 		t.Run(name, func(t *testing.T) {
