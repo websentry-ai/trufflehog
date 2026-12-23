@@ -120,7 +120,6 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"mongodb host":     "MONGO=mongodb://app:unused@mongo.acme.io:27017/app",
 		"ftp host":         "FTP=ftp://svc:invalid@files.acme.io/in",
 		"redis host":       "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0",
-		"https host":       "API=https://deploy:fake@ci.acme.io/hook",
 	}
 	cfg := defaultScannerConfig()
 	cfg.mode, cfg.vendorMode = suppressionEnforce, suppressionEnforce
@@ -176,6 +175,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// However many copies of the same dummy login a dump holds.
 	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
 		[]byte(strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40))))
+	// A web link behind a dummy login may carry a token in a one-part path.
+	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@ci.acme.io/abcdefghij12"))
+	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "fake"}, []byte(`{"output":"HOOK=https:\/\/deploy:fake@ci.acme.io\/abcdefghij12"}`)))
 	// The URI detector reports the URL without its path, so the path is read from the text.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@ci.acme.io/t/"+fakePassword(40, 43)))
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},

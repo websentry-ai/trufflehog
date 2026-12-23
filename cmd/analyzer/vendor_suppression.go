@@ -326,6 +326,10 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if user := data[start+1 : end]; start < 0 || len(user) > 0 && !classify.IsPlainUsername(string(user)) {
 			return false
 		}
+		// A web link's path can carry a token, so only non-web connection strings qualify.
+		if scheme := strings.ToLower(strings.ReplaceAll(string(data[max(0, start-12):start+1]), `\/`, "/")); strings.HasSuffix(scheme, "http://") || strings.HasSuffix(scheme, "https://") {
+			return false
+		}
 		off = end + len(slot)
 		// To the end of the connection string: hosts, path, ';' or '?' parameters.
 		j := off
