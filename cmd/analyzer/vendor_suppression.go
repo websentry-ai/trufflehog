@@ -278,9 +278,18 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		return false
 	}
 	if pw == f.raw && !allOccurrences(data, pw, func(d []byte, s int) bool {
-		return s > 0 && d[s-1] == ':' && s+len(pw) < len(d) && d[s+len(pw)] == '@'
+		e := s + len(pw)
+		if s > 0 && d[s-1] == ':' && e < len(d) && d[e] == '@' {
+			return true
+		}
+		// Elsewhere the word may appear in prose or a name, not as a value (= unused, : "unused").
+		i := s
+		for i > 0 && strings.IndexByte(" \t\"'", d[i-1]) >= 0 {
+			i--
+		}
+		return i == 0 || d[i-1] != '=' && d[i-1] != ':' || s > 0 && isIdentByte(d[s-1]) || e < len(d) && isIdentByte(d[e])
 	}) {
-		// A bare password must be used only as a URL login's password.
+		// A bare password must not also be some other setting's value.
 		return false
 	}
 	slot := []byte(":" + pw + "@")
