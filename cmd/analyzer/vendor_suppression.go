@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"log"
 	"maps"
 	"slices"
 	"strings"
@@ -196,9 +197,9 @@ const credentialLabelWindow = 2000
 var idLikeToken = regexp.MustCompile(`^(?:[A-Za-z0-9_=.+/-]{1,48}|[0-9a-fA-F]+)$`)
 
 // keyFormat is a format that no hash or id has: two hex runs around a dot (Fibery),
-// hex in groups of 4, 4, 6, 6 and 8 (Everhour), or four
-// groups of 7 or 8 capitals and digits (Mailmodo, Ayrshare).
-var keyFormat = regexp.MustCompile(`^(?:[0-9a-f]{8,}\.[0-9a-f]{8,}|[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{6}-[0-9a-f]{6}-[0-9a-f]{8}|(?:[A-Z0-9]{7,8}-){3}[A-Z0-9]{7,8})$`)
+// hex in groups of 4, 4, 6, 6 and 8 (Everhour), four groups of 7 or 8 capitals and
+// digits (Mailmodo, Ayrshare), or 27 characters, "_" and 20 or 21 more (ngrok).
+var keyFormat = regexp.MustCompile(`^(?:[0-9a-f]{8,}\.[0-9a-f]{8,}|[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{6}-[0-9a-f]{6}-[0-9a-f]{8}|(?:[A-Z0-9]{7,8}-){3}[A-Z0-9]{7,8}|[A-Za-z0-9]{27}_[A-Za-z0-9]{20,21})$`)
 
 // isGroupedKey reports a value in four or more random groups ("WUQE768P-OQPR9EKP-…"),
 // a format that keys have. A UUID is an id, and a slug's groups are words.
@@ -291,6 +292,8 @@ func vendorWordOnly(ctx context.Context, d detectors.Detector, data []byte, foun
 	}
 	again, err := d.FromData(ctx, false, []byte(strings.NewReplacer(swaps...).Replace(string(data))))
 	if err != nil {
+		// Without the second run nothing is known about these values, so they are kept.
+		log.Printf("scan vendor_word_check_error detector=%s bytes=%d err=%v", d.Type().String(), len(data), err)
 		return nil
 	}
 	accepted := map[string]bool{}

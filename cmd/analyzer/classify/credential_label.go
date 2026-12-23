@@ -310,7 +310,8 @@ func kindOf(token, previous string, joined bool) nameKind {
 		if prefix, ok := cutFusedLabel(last); ok && !identifierWords[prefix] && !keyKinds[prefix] {
 			return credentialName
 		}
-		if identifierWords[last] {
+		// "primary" alone is an entry of a map of keys, not the name of an id.
+		if identifierWords[last] && last != "primary" {
 			return identifierName
 		}
 		return plainName
