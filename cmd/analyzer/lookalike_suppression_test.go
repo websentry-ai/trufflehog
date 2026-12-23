@@ -69,6 +69,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"long query, escaped at sign":        `https://sso.acme.io/cb?state=` + strings.Repeat("ab", 2100) + `&paypal_next=https://svc:` + key + `\u0040api.acme.io/v1`,
 		"escaped link query value":           `{"output":"paypal curl https:\/\/api.acme.io\/v1\/orders?auth=` + key + `"}`,
 		"escaped link query pair":            `{"output":"paypal curl https:\/\/api.acme.io\/v1?auth=svc:` + key + `"}`,
+		"escaped link fragment":              `{"output":"paypal redirect https:\/\/app.acme.io\/callback#access_token=` + key + `"}`,
 		"labelled query key":                 `{"output":"paypal curl https:\/\/api.acme.io\/v1\/orders?apikey=` + key + `"}`,
 		"escaped at sign":                    `{"output":"paypal sync: https:\/\/svc:` + key + `\u0040api.acme.io\/v1"}`,
 		"outside link":                       `{"output":"paypal client ` + key + ` see ` + link + `\/setup"}`,

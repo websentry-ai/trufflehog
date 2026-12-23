@@ -130,8 +130,12 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 			// reveals is read as a link; an arbitrary generic token keeps the raw reading.
 			u, at, ok = unescapedAround(d, s, len(f.raw))
 		}
-		// In a link only decoding reveals, a query value (?auth=, ?sig=) stays reported as before; only path parts are dropped.
-		queryValue := ok && bytes.IndexByte(u[:at], '?') >= 0 && !inHTTPURL(d, s)
+		// In a link only decoding reveals, a parameter (?auth=, #access_token=) stays reported as before; only path parts are dropped.
+		link := u[:at]
+		if i := bytes.Index(link, []byte("://")); i >= 0 {
+			link = link[i+3:]
+		}
+		queryValue := ok && bytes.ContainsAny(link, "?#&=") && !inHTTPURL(d, s)
 		return ok && !queryValue && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw)) || digestAt(d, s)
 	}) {
 		return true, reasonVendorStructuralInURL
