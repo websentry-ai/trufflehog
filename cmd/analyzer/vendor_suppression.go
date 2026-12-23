@@ -285,6 +285,9 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 			return true
 		case ':':
 			continue
+		case '\\':
+			// In a JSON string the '@' may be written \u0040.
+			return bytes.HasPrefix(data[i:], []byte(`\u0040`))
 		case '/', '?', '#', ' ', '\t', '\r', '\n', '"', '\'', '`', '<', '>':
 			return false
 		}
@@ -297,7 +300,11 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 
 const urlDelimiters = " \t\r\n\"'`<>()[]{},;|"
 
-func isURLByte(c byte) bool { return c > 0x20 && c < 0x7f && strings.IndexByte(urlDelimiters, c) < 0 }
+// isURLByte allows non-ASCII bytes, which links carry in their paths (Straße).
+func isURLByte(c byte) bool { return c > 0x20 && c != 0x7f && strings.IndexByte(urlDelimiters, c) < 0 }
+
+// unicodeSpaces are the encoded line and space separators beyond ASCII.
+var unicodeSpaces = map[uint64]bool{0x85: true, 0xa0: true, 0x2028: true, 0x2029: true, 0x3000: true}
 
 // inHTTPURL also reads links written inside JSON strings (https:\/\/). Walking
 // back, it passes only escapes that stand for a URL character; any other escape,
@@ -308,7 +315,7 @@ func inHTTPURL(data []byte, pos int) bool {
 		if start >= 6 && data[start-6] == '\\' && data[start-5] == 'u' {
 			cp, err := strconv.ParseUint(string(data[start-4:start]), 16, 16)
 			if err == nil {
-				if cp >= 0x80 || !isURLByte(byte(cp)) {
+				if unicodeSpaces[cp] || cp < 0x80 && !isURLByte(byte(cp)) {
 					break
 				}
 				start -= 6

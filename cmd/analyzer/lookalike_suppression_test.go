@@ -37,11 +37,13 @@ func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
 	docID := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	plain := "https://docs.example-docs.com/document/d/" + docID + "/edit"
 	for name, url := range map[string]string{
-		"plain":              plain,
-		"json escaped":       `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
-		"escaped ampersand":  `https:\/\/api.acme.io\/x?a=1\u0026doc=` + docID,
-		"escaped underscore": `https://docs.example-docs.com/some\_path/` + docID,
-		"double escaped":     `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
+		"plain":                  plain,
+		"json escaped":           `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
+		"escaped ampersand":      `https:\/\/api.acme.io\/x?a=1\u0026doc=` + docID,
+		"escaped underscore":     `https://docs.example-docs.com/some\_path/` + docID,
+		"non-ascii path":         "https://de.example.org/wiki/Straße/" + docID,
+		"escaped non-ascii path": `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
+		"double escaped":         `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := `{"output":"paypal_payment_event_handler spec: ` + url + `"}`
@@ -55,6 +57,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 	s := lookalikeScanner(t)
 	key := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	for name, text := range map[string]string{
+		"escaped at sign":                 `{"output":"paypal sync: https:\/\/svc:` + key + `\u0040api.acme.io\/v1"}`,
 		"login slot":                      `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
 		"outside link":                    `{"output":"paypal client ` + key + ` see https:\/\/docs.acme.io\/setup"}`,
 		"line after an escaped link":      `{"output":"docs https:\/\/docs.acme.io\npaypal_client=` + key + `"}`,

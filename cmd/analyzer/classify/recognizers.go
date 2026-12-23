@@ -917,9 +917,9 @@ var placeholderPasswords = map[string]bool{
 	"postgres": true, "mysql": true, "anonymous": true, "tiger": true, "default": true, "test": true,
 }
 
-// unusedPasswords mark a login written never to work, such as a deliberately
-// unreachable test database URL. They count only as the whole password of a
-// URL login: elsewhere a short word can be a real password.
+// unusedPasswords are words people write as a login's password when it is not
+// meant to work. They count only as the whole password of a URL login with a
+// plain username; elsewhere a short word can be a real password.
 var unusedPasswords = map[string]bool{"unused": true, "fake": true, "invalid": true}
 
 func IsUnusedPassword(v string) bool { return unusedPasswords[strings.ToLower(v)] }
