@@ -925,22 +925,23 @@ var unusedPasswords = map[string]bool{"unused": true, "fake": true, "invalid": t
 func IsUnusedPassword(v string) bool { return unusedPasswords[strings.ToLower(v)] }
 
 // IsPlainUsername matches a short lowercase account name (app, svc, studio,
-// deploy-bot, user1) rather than a token: at most three digits, and every
-// letter run longer than four reads as a word.
+// deploy-bot, user1) rather than a token: at most twelve characters, at most
+// two digits, and every letter run longer than four reads as a word.
 func IsPlainUsername(v string) bool {
-	if v == "" || len(v) > 24 {
+	if v == "" || len(v) > 12 {
 		return false
 	}
 	digits := 0
 	for i := 0; i < len(v); i++ {
 		c := v[i]
-		if c >= '0' && c <= '9' {
+		switch {
+		case c >= '0' && c <= '9':
 			digits++
-		} else if !(c >= 'a' && c <= 'z' || c == '_' || c == '-' || c == '.') {
+		case (c < 'a' || c > 'z') && c != '_' && c != '-' && c != '.':
 			return false
 		}
 	}
-	if digits > 3 {
+	if digits > 2 {
 		return false
 	}
 	for _, w := range strings.FieldsFunc(v, func(r rune) bool { return r < 'a' || r > 'z' }) {

@@ -337,15 +337,21 @@ func unescapedAround(data []byte, pos, n int) (out []byte, at int, ok bool) {
 	for hi < len(data) && hi-pos < maxLinkRun && !isLinkDelimiterByte(data[hi]) {
 		hi++
 	}
-	before := data[lo:pos]
-	// A run cut at maxLinkRun is decoded even without a scheme in view, so the
-	// scan never crosses an escaped line break toward a link further back.
+	before, after := data[lo:pos], data[pos+n:hi]
+	escBefore, escAfter := bytes.IndexByte(before, '\\') >= 0, bytes.IndexByte(after, '\\') >= 0
+	// cut: the run reached maxLinkRun without a delimiter, so a scheme may lie further back.
 	cut := lo > 0 && !isLinkDelimiterByte(data[lo-1])
-	if bytes.IndexByte(data[lo:hi], '\\') < 0 || bytes.IndexByte(data[pos:pos+n], '\\') >= 0 ||
-		!cut && !bytes.Contains(bytes.ToLower(before), []byte("http")) {
+	scheme := bytes.Contains(bytes.ToLower(before), []byte("http"))
+	switch {
+	case bytes.IndexByte(data[pos:pos+n], '\\') >= 0, !escBefore && !escAfter:
+		return data, pos, true
+	case !escBefore && (cut || !scheme):
+		// The text before the value is plain, so the plain scan back is exact.
+		return data, pos, true
+	case !cut && !scheme:
+		// No link within reach.
 		return data, pos, true
 	}
-	after := data[pos+n : hi]
 	for range 2 {
 		if endsInEscape(before) {
 			return nil, 0, false
@@ -424,7 +430,13 @@ func unescapeJSONOnce(data []byte) []byte {
 			out = utf8.AppendRune(out, rune(cp))
 			i += w
 		default:
-			out = append(out, data[i], c)
+			// An unknown letter or digit escape (\v, \0, \U...) may stand for a
+			// separator, so it ends a link; an escaped symbol (\? \&) is that symbol.
+			if c < 0x80 && (unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c))) {
+				out = append(out, 0)
+			} else {
+				out = append(out, c)
+			}
 		}
 		i++
 	}

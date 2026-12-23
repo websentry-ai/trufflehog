@@ -37,16 +37,17 @@ func TestLookalike_IDInsideEscapedURLIsNotASecret(t *testing.T) {
 	// The shape the PayPal detector reads as both its client id and its secret.
 	docID := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	for name, url := range map[string]string{
-		"plain":                  "https://docs.example-docs.com/document/d/" + docID + "/edit",
-		"json escaped":           `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
-		"double escaped":         `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
-		"escaped ampersand":      `https:\/\/api.acme.io\/x?a=1\u0026doc=` + docID,
-		"non-ascii path":         "https://de.example.org/wiki/Straße/" + docID,
-		"escaped accented path":  `https:\/\/fr.example.org\/wiki\/Voilà\/` + docID,
-		"escaped cyrillic path":  `https:\/\/ru.example.org\/wiki\/Рынок\/` + docID,
-		"escaped non-ascii path": `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
-		"long link, escape near": "https://cdn.acme.io/f?sig=" + strings.Repeat("ab", 1600) + "&doc=" + docID + `\"`,
-		"shell-escaped query":    `curl https://api.acme.io/x\?a=1\&doc=` + docID,
+		"plain":                    "https://docs.example-docs.com/document/d/" + docID + "/edit",
+		"json escaped":             `https:\/\/docs.example-docs.com\/document\/d\/` + docID + `\/edit`,
+		"double escaped":           `https:\\\/\\\/docs.example-docs.com\\\/document\\\/d\\\/` + docID + `\\\/edit`,
+		"escaped ampersand":        `https:\/\/api.acme.io\/x?a=1\u0026doc=` + docID,
+		"non-ascii path":           "https://de.example.org/wiki/Straße/" + docID,
+		"escaped accented path":    `https:\/\/fr.example.org\/wiki\/Voilà\/` + docID,
+		"escaped cyrillic path":    `https:\/\/ru.example.org\/wiki\/Рынок\/` + docID,
+		"escaped non-ascii path":   `https:\/\/de.example.org\/wiki\/Stra\u00dfe\/` + docID,
+		"long link, escape near":   "https://cdn.acme.io/f?sig=" + strings.Repeat("ab", 1600) + "&paypal_doc=" + docID + `\"`,
+		"long link, newline after": `https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + "&paypal_doc=" + docID + `\n`,
+		"shell-escaped query":      `curl https://api.acme.io/x\?a=1\&doc=` + docID,
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := `{"output":"paypal_payment_event_handler spec: ` + url + `"}`
@@ -61,19 +62,21 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 	key := "1" + fakePassword(4, 7) + "-" + fakePassword(38, 8)
 	link := `https:\/\/docs.acme.io`
 	for name, text := range map[string]string{
-		"login slot":         `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
-		"escaped at sign":    `{"output":"paypal sync: https:\/\/svc:` + key + `\u0040api.acme.io\/v1"}`,
-		"outside link":       `{"output":"paypal client ` + key + ` see ` + link + `\/setup"}`,
-		"encoded newline":    `{"output":"docs ` + link + `\npaypal_client=` + key + `"}`,
-		"encoded form feed":  `{"output":"docs ` + link + `\fpaypal_client=` + key + `"}`,
-		"encoded paren":      `{"output":"(docs ` + link + `\u0029paypal_client=` + key + `"}`,
-		"encoded angle":      `{"output":"\u003ca href=` + link + `\u003epaypal_client=` + key + `\u003c\/a\u003e"}`,
-		"encoded separator":  `{"output":"docs ` + link + `\u2028paypal_client=` + key + `"}`,
-		"encoded em space":   `{"output":"docs ` + link + `\u2003paypal_client=` + key + `"}`,
-		"raw separator":      "docs https://docs.acme.io\u2028paypal_client=" + key,
-		"python hex newline": "docs https://docs.acme.io\\x0apaypal_client=" + key,
-		"long link newline":  `{"output":"docs https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\npaypal_client=` + key + `"}`,
-		"plain link newline": `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
+		"login slot":           `{"output":"paypal sync: https:\/\/svc:` + key + `@api.acme.io\/v1"}`,
+		"escaped at sign":      `{"output":"paypal sync: https:\/\/svc:` + key + `\u0040api.acme.io\/v1"}`,
+		"outside link":         `{"output":"paypal client ` + key + ` see ` + link + `\/setup"}`,
+		"encoded newline":      `{"output":"docs ` + link + `\npaypal_client=` + key + `"}`,
+		"encoded form feed":    `{"output":"docs ` + link + `\fpaypal_client=` + key + `"}`,
+		"encoded paren":        `{"output":"(docs ` + link + `\u0029paypal_client=` + key + `"}`,
+		"encoded angle":        `{"output":"\u003ca href=` + link + `\u003epaypal_client=` + key + `\u003c\/a\u003e"}`,
+		"encoded separator":    `{"output":"docs ` + link + `\u2028paypal_client=` + key + `"}`,
+		"encoded em space":     `{"output":"docs ` + link + `\u2003paypal_client=` + key + `"}`,
+		"raw separator":        "docs https://docs.acme.io\u2028paypal_client=" + key,
+		"python hex newline":   "docs https://docs.acme.io\\x0apaypal_client=" + key,
+		"long link newline":    `{"output":"docs https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\npaypal_client=` + key + `"}`,
+		"encoded vertical tab": `{"output":"docs ` + link + `\vpaypal_client=` + key + `"}`,
+		"encoded nul":          `{"output":"docs ` + link + `\0paypal_client=` + key + `"}`,
+		"plain link newline":   `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Contains(t, scanTypes(s, text), "PaypalOauth")
@@ -182,5 +185,14 @@ func TestEndsInEscape(t *testing.T) {
 		`docs\x2f`: false, `docs\u0020`: false, `docs.io`: false,
 	} {
 		require.Equal(t, want, endsInEscape([]byte(in)), in)
+	}
+}
+
+func TestIsPlainUsername(t *testing.T) {
+	for v, want := range map[string]bool{
+		"app": true, "svc": true, "studio": true, "deploy-bot": true, "user1": true, "app_user": true,
+		"": false, "a1b2c3d4e5f6": false, "kqzrtwxmplnb": false, "Admin": false, "averylongusername": false,
+	} {
+		require.Equal(t, want, classify.IsPlainUsername(v), v)
 	}
 }
