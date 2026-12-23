@@ -277,6 +277,12 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 	if !classify.IsUnusedPassword(pw) {
 		return false
 	}
+	if pw == f.raw && !allOccurrences(data, pw, func(d []byte, s int) bool {
+		return s > 0 && d[s-1] == ':' && s+len(pw) < len(d) && d[s+len(pw)] == '@'
+	}) {
+		// A bare password must be used only as a URL login's password.
+		return false
+	}
 	slot := []byte(":" + pw + "@")
 	found := false
 	for off, n := 0, 0; n < 32; n++ {
@@ -342,7 +348,7 @@ func unescapedAround(data []byte, pos, n int) (out []byte, at int, ok bool) {
 	case bytes.IndexByte(data[pos:pos+n], '\\') >= 0, !escBefore && !escAfter:
 		return data, pos, true
 	case !escBefore && (cut || !scheme):
-		// The text before the value is plain, so the plain scan back is exact.
+		// The text before the value is plain; the plain scan handles the rest.
 		return data, pos, true
 	case !cut && !scheme:
 		// No link within reach.
@@ -461,7 +467,8 @@ func inHTTPURL(data []byte, pos int) bool {
 	start := pos
 	for start > 0 {
 		r, size := utf8.DecodeLastRune(data[:start])
-		if isLinkDelimiter(r) {
+		if isLinkDelimiter(r) || start >= 2 && data[start-2] == '\\' && strings.ContainsRune("nrtbfv0", r) {
+			// An escaped control character (\n) is a line break left encoded.
 			break
 		}
 		start -= size

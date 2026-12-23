@@ -77,6 +77,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"long link newline":    `{"output":"docs https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\npaypal_client=` + key + `"}`,
 		"encoded vertical tab": `{"output":"docs ` + link + `\vpaypal_client=` + key + `"}`,
 		"encoded nul":          `{"output":"docs ` + link + `\0paypal_client=` + key + `"}`,
+		"far encoded newline":  `{"output":"docs https://docs.acme.io\n` + strings.Repeat("ab", 2100) + `paypal_client=` + key + `"}`,
 		"plain link newline":   `{"output":"docs https://docs.acme.io\npaypal_client=` + key + `"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -125,6 +126,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.NotEmpty(t, scanTypes(s, "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0?password="+pw))
 	require.NotEmpty(t, scanTypes(s, "DB=postgresql://app:fake@db.acme.io/app;password="+pw))
 	require.NotEmpty(t, scanTypes(s, "MONGO=mongodb://app:fake@h1.acme.io,h2.acme.io/app?password="+pw))
+	// The same word as a bare password elsewhere is kept.
+	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "invalid"},
+		[]byte("DB=postgresql://app:invalid@db/app\nADMIN_PASSWORD=invalid")))
 	// A password that runs on past an unencoded '@' is kept.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@"+pw+"@ci.acme.io/hook"))
 	// A random letters-only username is kept.
