@@ -519,8 +519,25 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
+	// The verdict depends only on the detector and value, so a value repeated across the
+	// request is judged once.
+	type verdict struct {
+		suppress bool
+		reason   string
+		mode     suppressionMode
+	}
+	verdicts := map[[2]string]verdict{}
 	for _, f := range in {
-		suppress, reason, mode := s.decideAny(f, shapes, data)
+		if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) && isCuratedVendor(f.EntityType) {
+			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
+		}
+		key := [2]string{f.EntityType, f.raw}
+		v, ok := verdicts[key]
+		if !ok {
+			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data)
+			verdicts[key] = v
+		}
+		suppress, reason, mode := v.suppress, v.reason, v.mode
 		if !suppress {
 			kept = append(kept, f)
 			continue
@@ -543,9 +560,6 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte)
 		if suppress, reason := decideSuppression(f, shapes, data); suppress {
 			return true, reason, s.mode
 		}
-	}
-	if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) && isCuratedVendor(f.EntityType) {
-		vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
 	}
 	if s.vendorMode != suppressionOff && dummyLogin(f, data) {
 		return true, reasonVendorStructuralNoise, s.vendorMode

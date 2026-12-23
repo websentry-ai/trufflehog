@@ -80,6 +80,7 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 		"python utf-8 separator":             "docs https://docs.acme.io\\xe2\\x80\\xa8paypal_client=" + key,
 		"long link newline":                  `{"output":"docs https://cdn.acme.io/f?sig=` + strings.Repeat("ab", 2100) + `\npaypal_client=` + key + `"}`,
 		"encoded vertical tab":               `{"output":"docs ` + link + `\vpaypal_client=` + key + `"}`,
+		"encoded c1 control":                 `{"output":"docs ` + link + `\u009bpaypal_client=` + key + `"}`,
 		"encoded nul":                        `{"output":"docs ` + link + `\0paypal_client=` + key + `"}`,
 		"encoded delete":                     `{"output":"docs ` + link + `\u007fpaypal_client=` + key + `"}`,
 		"templated password":                 `{"output":"paypal sync: https:\/\/` + key + `:{{secret}}@api.acme.io\/v1"}`,
@@ -147,6 +148,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		[]byte("DB=postgresql://app:invalid@db/app\nADMIN_PASSWORD=invalid")))
 	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
 		[]byte("# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none")))
+	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
+		[]byte(`{"output":"DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\""}`)))
 	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "REDIS_PASS=invalid", "pwd: invalid", "-p invalid"} {
 		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "kafka://app:invalid@broker.acme.io:9092"},
 			[]byte("BROKER=kafka://app:invalid@broker.acme.io:9092\n"+other)), other)
@@ -189,6 +192,14 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			require.NotEmpty(t, scanTypes(s, text))
 		})
+	}
+	// A name-shaped value under a camelCase key label is still that key.
+	for _, c := range [][3]string{
+		{"TomorrowIO", "tomorrowClientName", `const tomorrowKey = "tomorrowClientName"`},
+		{"MaxMindLicense", "dbipCountryCodes", "maxmind\nLicenseKey dbipCountryCodes"},
+	} {
+		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))
+		require.False(t, got, c[2])
 	}
 }
 
@@ -238,7 +249,7 @@ func TestEndsInEscape(t *testing.T) {
 func TestIsPlainUsername(t *testing.T) {
 	for v, want := range map[string]bool{
 		"app": true, "svc": true, "studio": true, "deploy-bot": true, "user1": true, "app_user": true,
-		"": false, "a1b2c3d4e5f6": false, "kqzrtwxmplnb": false, "deadbeefcafe": false, "facade": true, "Admin": false, "averylongusername": false,
+		"": false, "a1b2c3d4e5f6": false, "kqzrtwxmplnb": false, "deadbeefcafe": false, "kj3xqmz9pa": false, "user12": true, "facade": true, "Admin": false, "averylongusername": false,
 	} {
 		require.Equal(t, want, classify.IsPlainUsername(v), v)
 	}

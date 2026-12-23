@@ -192,7 +192,7 @@ func credentialVetoed(data []byte, raw string) bool {
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a
-// credential-suffix label (privacy_key=, lithic_token:) that the standalone-word
+// credential-suffix label (privacy_key=, lithic_token:, tomorrowKey =) that the standalone-word
 // credential checks miss. Used to keep vendor UUID findings that are labelled as
 // a real key.
 func credentialSuffixLabeled(data []byte, raw string) bool {
@@ -210,7 +210,7 @@ func credentialSuffixLabeled(data []byte, raw string) bool {
 		if lo < 0 {
 			lo = 0
 		}
-		if classify.IsCredentialSuffixLabel(string(data[lo:pos])) {
+		if before := string(data[lo:pos]); classify.IsCredentialSuffixLabel(before) || classify.IsCamelKeyLabel(before) {
 			return true
 		}
 		off = pos + 1
@@ -303,8 +303,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		off = end + len(slot)
 		// To the end of the connection string: hosts, path, ';' or '?' parameters.
 		for j := off; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0; j++ {
-			if data[j] == '\\' && j+1 < len(data) && strings.IndexByte("nrt", data[j+1]) >= 0 {
-				break // an escaped line break or tab ends it
+			if data[j] == '\\' && j+1 < len(data) && strings.IndexByte("nrt\"'", data[j+1]) >= 0 {
+				break // an escaped line break, tab or quote ends it
 			}
 			if strings.IndexByte("@?;&#,", data[j]) >= 0 || data[j] == '\\' && (j+1 == len(data) || data[j+1] != '/') {
 				// A parameter or second login, or an escape that may encode one (\u003f).
@@ -510,7 +510,7 @@ func isLinkDelimiterByte(b byte) bool { return b < 0x80 && isLinkDelimiter(rune(
 // isLinkDelimiter is a character a link cannot contain: a control or space
 // character, a quote, or a bracket or separator around it.
 func isLinkDelimiter(r rune) bool {
-	return r <= 0x20 || r == 0x7f || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
+	return r <= 0x20 || unicode.IsControl(r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
 }
 
 func inHTTPURL(data []byte, pos int) bool {

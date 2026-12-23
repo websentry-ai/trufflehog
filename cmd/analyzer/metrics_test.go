@@ -156,11 +156,12 @@ func TestVendorEvaluationBeforeAnEncodedRunIsCountedOnce(t *testing.T) {
 	require.Equal(t, 1.0, testutil.ToFloat64(label)-before)
 }
 
-// A URI dropped as a dummy login is still counted as evaluated, so the suppression rate stays a rate.
+// A URI dropped as a dummy login is still counted as evaluated, once per finding, so the suppression rate stays a rate.
 func TestDummyLoginURIIsCountedAsEvaluated(t *testing.T) {
 	s := prodScanner(t)
 	label := vendorFindingsEvaluatedTotal.WithLabelValues("URI", s.vendorMode.String())
 	before := testutil.ToFloat64(label)
-	s.scan(context.Background(), []byte("API=https://deploy:fake@api.acme.io/v1"), 0)
-	require.Equal(t, 1.0, testutil.ToFloat64(label)-before)
+	login := "API=https://deploy:fake@api.acme.io/v1\n"
+	s.scan(context.Background(), []byte(login+strings.Repeat("filler text\n", 700)+login), 0)
+	require.Equal(t, 2.0, testutil.ToFloat64(label)-before, "a repeated value is counted per finding")
 }

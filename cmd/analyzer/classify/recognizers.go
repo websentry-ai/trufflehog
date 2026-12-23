@@ -492,8 +492,16 @@ func IsCredentialAssignment(before string) bool {
 // labelled as a real key; a benign "Jira Cloud ID:" tail (ends in id) does not match.
 var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)[\"'`\\] ]*[:=]\\s*[\"'`]?\\s*$")
 
+// camelKeyLabelPat matches a camelCase key label (tomorrowKey =, LicenseKey <value>), which the
+// case-blind patterns above must skip to stay out of monkey= and turkey=.
+var camelKeyLabelPat = regexp.MustCompile("[a-z0-9]Key[\"'`\\]]*(?:\\s*[:=]|\\s)\\s*[\"'`]?\\s*$")
+
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)
+}
+
+func IsCamelKeyLabel(before string) bool {
+	return camelKeyLabelPat.MatchString(before)
 }
 
 var credentialContextPat = regexp.MustCompile("(?i)\\b(?:secret|api[_-]?key|apikey|password|passwd|private[_-]?key|signing|credential|access[_-]?key|auth[_-]?token|bearer|keys?)\\b")
@@ -926,7 +934,7 @@ func IsUnusedPassword(v string) bool { return unusedPasswords[strings.ToLower(v)
 
 // IsPlainUsername matches a short lowercase account name (app, svc, studio,
 // deploy-bot, user1) rather than a token: at most twelve characters, at most
-// two digits, and every letter run longer than four reads as a word.
+// two digits and only at the end, and every letter run longer than four reads as a word.
 func IsPlainUsername(v string) bool {
 	if v == "" || len(v) > 12 {
 		return false
@@ -941,7 +949,7 @@ func IsPlainUsername(v string) bool {
 			return false
 		}
 	}
-	if digits > 2 || len(v) > 8 && strings.Trim(v, "0123456789abcdef") == "" {
+	if digits > 2 || strings.ContainsAny(strings.TrimRight(v, "0123456789"), "0123456789") || len(v) > 8 && strings.Trim(v, "0123456789abcdef") == "" {
 		return false
 	}
 	for _, w := range strings.FieldsFunc(v, func(r rune) bool { return r < 'a' || r > 'z' }) {
