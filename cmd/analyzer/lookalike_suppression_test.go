@@ -158,10 +158,10 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A token in the path is not covered by the dummy login.
 	hook := "https://deploy:fake@hooks.acme.io/services/T0AB12CD/B0XY34ZQ/" + fakePassword(24, 41)
 	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)))
-	for _, hook := range []string{"https://deploy:fake@ci.acme.io/hook/QaTow" + "EzRubIxKevoAbCdEfGh", "https://deploy:fake@ci.acme.io/t/qatowezrubix" + "kevoabcdefgh"} {
+	for _, hook := range []string{"https://deploy:fake@ci.acme.io/hook/QaTow" + "EzRubIxKevoAbCdEfGh", "https://deploy:fake@ci.acme.io/t/qatowezrubix" + "kevoabcdefgh", "https://deploy:fake@ci.acme.io/t/kqzr-twxm-" + "plnb-vcsd-fghj"} {
 		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)), hook)
 	}
-	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "REDIS_PASS=invalid", "pwd: invalid", "-p invalid"} {
+	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "REDIS_PASS=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\x20invalid`, `PASSWORD:\u0020invalid`} {
 		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "kafka://app:invalid@broker.acme.io:9092"},
 			[]byte("BROKER=kafka://app:invalid@broker.acme.io:9092\n"+other)), other)
 	}

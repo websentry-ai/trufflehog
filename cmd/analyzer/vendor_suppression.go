@@ -284,7 +284,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return false
 		}
 		// The host and path must carry nothing token-shaped either (a webhook or bot token).
-		for _, seg := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/:.-_", r) }) {
+		for _, seg := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/:.", r) }) {
 			if strings.Trim(seg, "0123456789") != "" && !classify.IsPlainUsername(seg) {
 				return false
 			}
@@ -298,8 +298,11 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if s > 0 && d[s-1] == ':' && e < len(d) && d[e] == '@' {
 			return true
 		}
-		// Elsewhere only as part of a longer name (unusedHosts); standing alone it may be another password.
-		return s > 0 && isIdentByte(d[s-1]) && (s < 2 || d[s-2] != '\\') || e < len(d) && isIdentByte(d[e])
+		// Elsewhere only as part of a longer name (unusedHosts); standing alone, after an escape
+		// (\nfake, \u0020fake) or a -p flag, it may be another password.
+		standsAfter := s < 1 || !isIdentByte(d[s-1]) || s >= 2 && (escapedBreak(d, s-2) || string(d[s-2:s]) == "-p") ||
+			s >= 4 && escapedBreak(d, s-4) || s >= 6 && escapedBreak(d, s-6)
+		return !standsAfter || e < len(d) && isIdentByte(d[e])
 	}) {
 		return false
 	}
