@@ -175,7 +175,7 @@ func TestDummyLoginIsCountedAsEvaluated(t *testing.T) {
 	require.Equal(t, 1.0, testutil.ToFloat64(evaluated)-before)
 }
 
-// A word-only path dropped for a detector outside the curated set is counted as evaluated too.
+// Every vendor finding is counted as evaluated, so a suppression of any vendor has a denominator.
 func TestFilePathIsCountedAsEvaluated(t *testing.T) {
 	s := prodScanner(t)
 	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues("Borgbase", s.vendorMode.String())

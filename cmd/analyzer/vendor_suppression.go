@@ -314,7 +314,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		off = end + len(slot)
 		// To the end of the connection string: hosts (a seed list is comma-separated), path, ';' or '?' parameters.
 		j, inPath := off, false
-		for ; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0; j++ {
+		for ; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>)]", data[j]) < 0; j++ {
 			inPath = inPath || data[j] == '/'
 			if data[j] == '\\' && j+1 < len(data) && strings.IndexByte("nrt\"'", data[j+1]) >= 0 {
 				break // an escaped line break, tab or quote ends it
@@ -344,6 +344,10 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 func dummyCandidate(raw string) (string, bool) {
 	pw := raw
 	if i := strings.Index(raw, "://"); i >= 0 {
+		// Only a scheme may come first (jdbc:postgresql://); a URL nested in a parameter is not this login.
+		if strings.Trim(strings.ToLower(raw[:i]), "abcdefghijklmnopqrstuvwxyz0123456789+.-:") != "" {
+			return "", false
+		}
 		userinfo, tail, ok := strings.Cut(raw[i+3:], "@")
 		if !ok {
 			return "", false

@@ -43,6 +43,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"redis host":       "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0",
 		"ipv6 host":        "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
 		"seed list":        "MONGO=mongodb://app:unused@db1:27017,db2:27017/app",
+		"markdown link":    "see [db](postgresql://app:unused@db.acme.io/app)",
 	}
 	cfg := defaultScannerConfig()
 	cfg.mode, cfg.vendorMode = suppressionEnforce, suppressionEnforce
@@ -104,6 +105,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "fake"}, []byte(`{"output":"HOOK=https:\/\/deploy:fake@ci.acme.io\/abcdefghij12"}`)))
 	// A dummy-looking login inside a query value is not a login.
 	jdbc := "jdbc:postgresql://db/app?user=app&password=demo/app:fake@db"
+	require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)))
+	// A login nested in another URL's parameter is that parameter's value, not a login.
+	jdbc = "jdbc:aerospike:db:3000/app?user=app&password=redis://app:fake@cache/app"
 	require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)))
 	// A finding that runs on past its login may carry the real password in a query.
 	jdbc = `jdbc:postgresql://app:fake@db/app\name?password=` + pw
@@ -170,6 +174,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `const tomorrowApiKey: Readonly<string> | undefined = "tomorrowClientName"`},
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind license: dbipCountryCodes"},
 		{"MaxMindLicense", "dbipCountryCodes", "geoip_licensekey=dbipCountryCodes"},
+		{"TomorrowIO", "tomorrowClientName", "tomorrowKEY=tomorrowClientName"},
 		{"TomorrowIO", "tomorrowClientName", `os.getenv("TOMORROW_KEY", "tomorrowClientName")`},
 		{"TomorrowIO", "tomorrowClientName", `process.env.tomorrowKey ?? "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `${TOMORROW_KEY:-tomorrowClientName}`},
