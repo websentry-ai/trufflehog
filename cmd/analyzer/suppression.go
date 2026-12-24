@@ -527,6 +527,8 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 		mode     suppressionMode
 	}
 	verdicts := map[[2]string]verdict{}
+	// A dummy login depends only on its password, so distinct URLs sharing one are checked once.
+	dummies := map[string]bool{}
 	for _, f := range in {
 		if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) && isCuratedVendor(f.EntityType) {
 			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
@@ -534,7 +536,7 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 		key := [2]string{f.EntityType, f.raw}
 		v, ok := verdicts[key]
 		if !ok {
-			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data)
+			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data, dummies)
 			verdicts[key] = v
 		}
 		suppress, reason, mode := v.suppress, v.reason, v.mode
@@ -555,14 +557,23 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	return kept
 }
 
-func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte) (bool, string, suppressionMode) {
+func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, dummies map[string]bool) (bool, string, suppressionMode) {
 	if s.mode != suppressionOff {
 		if suppress, reason := decideSuppression(f, shapes, data); suppress {
 			return true, reason, s.mode
 		}
 	}
-	if s.vendorMode != suppressionOff && dummyLogin(f, data) {
-		return true, reasonVendorStructuralNoise, s.vendorMode
+	if pw, ok := loginPassword(f.raw); ok && s.vendorMode != suppressionOff && classify.IsUnusedPassword(pw) {
+		dummy, seen := dummies[pw]
+		if !seen {
+			dummy = dummyLogin(f, data)
+			if dummies != nil {
+				dummies[pw] = dummy
+			}
+		}
+		if dummy {
+			return true, reasonVendorStructuralNoise, s.vendorMode
+		}
 	}
 	if s.vendorMode != suppressionOff && isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
 		if suppress, reason := decideURLAndUUID(f, data); suppress {

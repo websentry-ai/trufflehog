@@ -270,17 +270,8 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // the password must qualify, and one followed by a query or a second '@'
 // (fake@Real9x@host) is kept, since a real secret can sit there.
 func dummyLogin(f analyzeResult, data []byte) bool {
-	pw := f.raw
-	if i := strings.Index(f.raw, "://"); i >= 0 {
-		userinfo, _, ok := strings.Cut(f.raw[i+3:], "@")
-		if !ok {
-			return false
-		}
-		if _, pw, ok = strings.Cut(userinfo, ":"); !ok {
-			return false
-		}
-	}
-	if !classify.IsUnusedPassword(pw) {
+	pw, ok := loginPassword(f.raw)
+	if !ok || !classify.IsUnusedPassword(pw) {
 		return false
 	}
 	if !allOccurrences(data, pw, func(d []byte, s int) bool {
@@ -310,8 +301,10 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if user := data[start+1 : end]; start < 0 || len(user) > 0 && !classify.IsPlainUsername(string(user)) {
 			return false
 		}
-		// A web link's path can carry a token, so only non-web connection strings qualify.
-		if scheme := strings.ToLower(strings.ReplaceAll(string(data[max(0, start-12):start+1]), `\/`, "/")); strings.HasSuffix(scheme, "http://") || strings.HasSuffix(scheme, "https://") {
+		// The user must follow a scheme (not a query's password=a/b:fake@), and a web link's path
+		// can carry a token, so only non-web connection strings qualify.
+		scheme := strings.ToLower(strings.ReplaceAll(string(data[max(0, start-12):start+1]), `\/`, "/"))
+		if !strings.HasSuffix(scheme, "://") || strings.HasSuffix(scheme, "http://") || strings.HasSuffix(scheme, "https://") {
 			return false
 		}
 		off = end + len(slot)
@@ -332,13 +325,27 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if strings.Contains(strings.TrimSuffix(path, "/"), "/") || path != "" && !classify.IsPlainUsername(strings.TrimSuffix(path, "/")) {
 			return false
 		}
-		for _, seg := range strings.FieldsFunc(host, func(r rune) bool { return r == ':' || r == '.' }) {
+		for _, seg := range strings.FieldsFunc(host, func(r rune) bool { return strings.ContainsRune(":.[]", r) }) {
 			if strings.Trim(seg, "0123456789") != "" && !classify.IsPlainUsername(seg) {
 				return false
 			}
 		}
 		found = true
 	}
+}
+
+// loginPassword is the password a finding holds: the value itself, or the password of a login URL.
+func loginPassword(raw string) (string, bool) {
+	i := strings.Index(raw, "://")
+	if i < 0 {
+		return raw, true
+	}
+	userinfo, _, ok := strings.Cut(raw[i+3:], "@")
+	if !ok {
+		return "", false
+	}
+	_, pw, ok := strings.Cut(userinfo, ":")
+	return pw, ok
 }
 
 // escapedBreak reports an escape at i that encodes a line break, space or other link delimiter (\n, \u2003, \x0a),
