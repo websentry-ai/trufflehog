@@ -66,6 +66,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DATABASE_URL=postgresql://app:unused@localhost.acme.io/app",
 		`url = f"redis://app:fake@localhost{host_suffix}:6379/0"`,
 		"DATABASE_URL=postgresql://app:unused@/app",
+		"REDIS_URL=redis://app:fake@localhost<%= ENV['DB_SUFFIX'] %>:6379/0",
 		"DATABASE_URL=postgresql://app:unused@localhost${SUFFIX}/app",
 	} {
 		require.NotEmpty(t, scanTypes(s, text), text)
@@ -227,6 +228,10 @@ func TestLookalike_FilePathIsNotASecret(t *testing.T) {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "Azure", raw: tc.raw}, []byte(tc.text))
 		require.Equal(t, tc.want, got, tc.text)
 	}
+	// A secret paired with its key ID may contain '/', so a path-shaped one is still reported.
+	got, _ := decideVendorSuppression(analyzeResult{EntityType: "AWS", raw: "/Quartz/jived/fox/waltz/Cymbals/hen/dugo"},
+		[]byte("AKIAIOSFODNN7EXAMPLE\n/Quartz/jived/fox/waltz/Cymbals/hen/dugo"))
+	require.False(t, got)
 }
 
 // The never-working words are for URL logins only; a registry password is kept.

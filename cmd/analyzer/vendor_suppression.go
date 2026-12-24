@@ -162,8 +162,9 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	}) {
 		return true, reasonVendorStructuralEmbedded
 	}
-	// A path made only of words is never a token, whatever detector read it.
-	if classify.IsFilePath(f.raw) && !credentialVetoed(data, f.raw) && !keyLabelled(data, f.raw) {
+	// A path made only of words is never a token, whatever detector read it, unless the detector paired
+	// it with a key ID (an AWS secret may contain '/').
+	if _, paired := secretPartsByEntity[f.EntityType]; !paired && classify.IsFilePath(f.raw) && !credentialVetoed(data, f.raw) && !keyLabelled(data, f.raw) {
 		return true, reasonVendorStructuralCode
 	}
 	rule, ok := vendorStructuralRules[f.EntityType]
@@ -324,13 +325,14 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 
 // urlAround returns the URL containing data[at], from its scheme to the first character a URL
 // cannot hold: a space, quote or closing bracket, or an escaped line break or quote. It starts after KEY=,
-// a comma or an opening bracket; a template inside it (localhost{suffix}) stays in, so the host is not local.
+// a comma or an opening bracket; a template inside it (localhost{suffix}, localhost<%= x %>) stays in, so the
+// host is not local.
 func urlAround(data []byte, at int) string {
 	stop := func(i int, also string) bool {
-		return data[i] <= ' ' || strings.IndexByte("\"'`<>)"+also, data[i]) >= 0 || data[i] == '\\' && i+1 < len(data) && strings.IndexByte("nrt\"'", data[i+1]) >= 0
+		return data[i] <= ' ' || strings.IndexByte("\"'`>)"+also, data[i]) >= 0 || data[i] == '\\' && i+1 < len(data) && strings.IndexByte("nrt\"'", data[i+1]) >= 0
 	}
 	lo, hi := at, at
-	for lo > 0 && !stop(lo-1, "=,(") {
+	for lo > 0 && !stop(lo-1, "=,(<") {
 		lo--
 	}
 	for hi < len(data) && !stop(hi, "") {
