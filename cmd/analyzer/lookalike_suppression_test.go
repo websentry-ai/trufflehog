@@ -112,6 +112,18 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 	require.Contains(t, scanTypes(s, bot), "TelegramBotToken")
 }
 
+// A key in the path of a link to the vendor's own host is that vendor's key.
+func TestLookalike_KeyInVendorLinkIsKept(t *testing.T) {
+	s := lookalikeScanner(t)
+	for _, c := range [][2]string{
+		{"Infura", `{"output":"curl https:\/\/mainnet.infura.io\/v3\/3f9c1a7b2e8d4c6f0a5b9e1d7c3f8a2b"}`},
+		{"Infura", "curl https://mainnet.infura.io/v3/3f9c1a7b2e8d4c6f0a5b9e1d7c3f8a2b"},
+		{"Alchemy", `{"output":"curl https:\/\/eth-mainnet.g.alchemy.com\/v2\/Qa7xTw2mEz9rUb4IKe8voAbC1dEfGh3J"}`},
+	} {
+		require.Contains(t, scanTypes(s, c[1]), c[0], c[1])
+	}
+}
+
 func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	s := lookalikeScanner(t)
 	dropped := map[string]string{
