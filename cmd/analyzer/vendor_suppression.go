@@ -381,16 +381,22 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 			}
 			return k
 		}
-		nextItem := func(k int) bool { // a new key, keyword argument or URL, which cannot extend a host: "name":, echo=, "redis://…"
+		// a new key, keyword argument or URL, which cannot extend a host: "name":, echo=, "redis://…"; a
+		// host=, "server": or "address": may override it
+		nextItem := func(k int) bool {
 			if escaped && k < len(data) && data[k] == '\\' {
 				k++
+			}
+			hostName := func(name []byte) bool {
+				n := bytes.ToLower(name)
+				return bytes.Contains(n, []byte("host")) || bytes.Contains(n, []byte("server")) || bytes.Contains(n, []byte("addr"))
 			}
 			if !quote(k) {
 				w := k
 				for w < len(data) && isIdentByte(data[w]) {
 					w++
 				}
-				return w > k && w+1 < len(data) && data[w] == '=' && data[w+1] != '='
+				return w > k && w+1 < len(data) && data[w] == '=' && data[w+1] != '=' && !hostName(data[k:w])
 			}
 			end := bytes.IndexByte(data[k+1:], data[k])
 			if end < 0 {
@@ -400,7 +406,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 			c := bytes.IndexByte(item, ':')
 			scheme := c > 0 && len(bytes.TrimLeft(item[:c], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+.-")) == 0 &&
 				(bytes.HasPrefix(item[c+1:], []byte("//")) || bytes.HasPrefix(item[c+1:], []byte(`\/\/`)))
-			return scheme || len(rest) > 0 && rest[0] == ':'
+			return scheme || len(rest) > 0 && rest[0] == ':' && !hostName(item)
 		}
 		k := skip(j + 1)
 		for k < len(data) && strings.IndexByte(")]}", data[k]) >= 0 {
@@ -410,11 +416,15 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		for w < len(data) && isIdentByte(data[w]) {
 			w++
 		}
-		prefixed := quote(w) || escaped && w+1 < len(data) && data[w] == '\\' && quote(w+1) // f".acme.io"
+		for w < len(data) && (data[w] == ' ' || data[w] == '\t') {
+			w++
+		}
+		// A literal (f".acme.io") or a bare name ending the statement (a macro: DOMAIN_SUFFIX;) may extend the host.
+		value := quote(w) || w == len(data) || strings.IndexByte(";),]}\r\n\\", data[w]) >= 0
 		// Only the end of the statement may follow the string: anything else (an operator, another
-		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one or another literal.
+		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one or with a value.
 		ends := k == len(data) || data[k] == ';' || escaped && data[k] == '"' || data[k] == ',' && nextItem(skip(k+1)) ||
-			newline && (isIdentByte(data[k]) && !prefixed || strings.IndexByte("<{[*", data[k]) >= 0)
+			newline && (isIdentByte(data[k]) && !value || strings.IndexByte("<{[*", data[k]) >= 0)
 		joined = joined || !ends
 	}
 	return strings.TrimRight(string(data[lo:hi]), ";,"), joined // a shell statement's ; or a flow list's ,
