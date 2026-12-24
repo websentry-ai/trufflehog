@@ -297,25 +297,25 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return found
 		}
 		end := off + i
-		// The user follows the scheme's slashes, raw or JSON-escaped.
 		start := bytes.LastIndexByte(data[:end], '/')
 		if user := data[start+1 : end]; start < 0 || len(user) > 0 && !classify.IsPlainUsername(string(user)) {
 			return false
 		}
-		// The user must follow a scheme (not a query's password=a/b:fake@), and a web link's path
-		// can carry a token, so only non-web connection strings qualify.
+		// The user must follow a scheme's slashes, raw or JSON-escaped (not a query's password=a/b:fake@),
+		// and a web link's path can carry a token, so only non-web connection strings qualify.
 		scheme := strings.ToLower(strings.ReplaceAll(string(data[max(0, start-12):start+1]), `\/`, "/"))
 		if !strings.HasSuffix(scheme, "://") || strings.HasSuffix(scheme, "http://") || strings.HasSuffix(scheme, "https://") {
 			return false
 		}
 		off = end + len(slot)
-		// To the end of the connection string: hosts, path, ';' or '?' parameters.
-		j := off
+		// To the end of the connection string: hosts (a seed list is comma-separated), path, ';' or '?' parameters.
+		j, inPath := off, false
 		for ; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>", data[j]) < 0; j++ {
+			inPath = inPath || data[j] == '/'
 			if data[j] == '\\' && j+1 < len(data) && strings.IndexByte("nrt\"'", data[j+1]) >= 0 {
 				break // an escaped line break, tab or quote ends it
 			}
-			if strings.IndexByte("@?;&#,%", data[j]) >= 0 || data[j] == '\\' && (j+1 == len(data) || data[j+1] != '/') {
+			if strings.IndexByte("@?;&#%", data[j]) >= 0 || data[j] == ',' && inPath || data[j] == '\\' && (j+1 == len(data) || data[j+1] != '/') {
 				// A parameter or second login, or an escape that may encode one (\u003f, %3F).
 				return false
 			}
@@ -326,7 +326,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if strings.Contains(strings.TrimSuffix(path, "/"), "/") || path != "" && !classify.IsPlainUsername(strings.TrimSuffix(path, "/")) {
 			return false
 		}
-		for _, seg := range strings.FieldsFunc(host, func(r rune) bool { return strings.ContainsRune(":.[]", r) }) {
+		for _, seg := range strings.FieldsFunc(host, func(r rune) bool { return strings.ContainsRune(":.,[]", r) }) {
 			if strings.Trim(seg, "0123456789") != "" && !classify.IsPlainUsername(seg) {
 				return false
 			}
@@ -344,7 +344,8 @@ func dummyCandidate(raw string) (string, bool) {
 		if !ok {
 			return "", false
 		}
-		if _, pw, ok = strings.Cut(userinfo, ":"); !ok || strings.ContainsAny(strings.ReplaceAll(tail, `\/`, "/"), "@?;&#,%\\") {
+		hosts, path, _ := strings.Cut(strings.ReplaceAll(tail, `\/`, "/"), "/")
+		if _, pw, ok = strings.Cut(userinfo, ":"); !ok || strings.ContainsAny(hosts, "@?;&#%\\") || strings.ContainsAny(path, "@?;&#,%\\") {
 			return "", false
 		}
 	}

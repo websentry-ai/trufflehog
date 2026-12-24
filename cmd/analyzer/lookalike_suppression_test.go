@@ -42,6 +42,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"ftp host":         "FTP=ftp://svc:invalid@files.acme.io/in",
 		"redis host":       "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0",
 		"ipv6 host":        "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
+		"seed list":        "MONGO=mongodb://app:unused@db1:27017,db2:27017/app",
 	}
 	cfg := defaultScannerConfig()
 	cfg.mode, cfg.vendorMode = suppressionEnforce, suppressionEnforce
@@ -164,6 +165,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey: string = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `var tomorrowKey string = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `const tomorrowKey: string | undefined = "tomorrowClientName"`},
+		{"TomorrowIO", "tomorrowClientName", `const TOMORROW_KEY: &'static str = "tomorrowClientName";`},
 		{"TomorrowIO", "tomorrowClientName", `os.getenv("TOMORROW_KEY", "tomorrowClientName")`},
 		{"TomorrowIO", "tomorrowClientName", `process.env.tomorrowKey ?? "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `${TOMORROW_KEY:-tomorrowClientName}`},
