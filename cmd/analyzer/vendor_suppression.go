@@ -324,8 +324,12 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if strings.Contains(strings.TrimSuffix(path, "/"), "/") || path != "" && !classify.IsPlainUsername(strings.TrimSuffix(path, "/")) {
 			return false
 		}
+		numeric := "0123456789"
+		if strings.Contains(host, "[") {
+			numeric += "abcdefABCDEF" // IPv6 hextets
+		}
 		for _, seg := range strings.FieldsFunc(host, func(r rune) bool { return strings.ContainsRune(":.,[]", r) }) {
-			if strings.Trim(seg, "0123456789") != "" && !classify.IsPlainUsername(seg) {
+			if strings.Trim(seg, numeric) != "" && !classify.IsPlainUsername(seg) {
 				return false
 			}
 		}
