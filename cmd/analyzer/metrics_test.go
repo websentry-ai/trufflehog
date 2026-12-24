@@ -201,3 +201,14 @@ func TestGenericURLSuppressionIsCountedAsEvaluated(t *testing.T) {
 	require.Equal(t, 1.0, testutil.ToFloat64(suppressed)-beforeSuppressed)
 	require.Equal(t, 1.0, testutil.ToFloat64(evaluated)-before)
 }
+
+// A finding the false-positive gate drops never reaches the vendor rules, so it is not counted as vendor-evaluated.
+func TestFindingDroppedBeforeTheVendorGateIsNotCounted(t *testing.T) {
+	s := &scanner{mode: suppressionEnforce, vendorMode: suppressionEnforce}
+	raw := "du_1TIUcBBrSQGfJTjiR3r4WQh4"
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues(customdetectors.GenericSecretName, s.vendorMode.String())
+	before := testutil.ToFloat64(evaluated)
+	kept := s.applySuppression(context.Background(), []analyzeResult{{EntityType: customdetectors.GenericSecretName, raw: raw}}, []byte("the dispute token is "+raw+" ok"), nil)
+	require.Empty(t, kept)
+	require.Equal(t, 0.0, testutil.ToFloat64(evaluated)-before)
+}

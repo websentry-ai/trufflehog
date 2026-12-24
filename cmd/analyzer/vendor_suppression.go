@@ -194,10 +194,10 @@ func credentialSuffixLabeled(data []byte, raw string) bool {
 	return labelledBy(data, raw, credentialContextWindow, classify.IsCredentialSuffixLabel)
 }
 
-// keyLabelled reports a value with a key label in any case shortly before it (tomorrowKey =, a YAML
-// block, a type annotation or a CSV header), where a name-shaped value may still be the key.
+// keyLabelled reports a value with a key or password label in any case shortly before it (tomorrowKey =,
+// CURLOPT_USERPWD, a YAML block, a type annotation or a CSV header), where a name-shaped value may still be the key.
 func keyLabelled(data []byte, raw string) bool {
-	return labelledBy(data, raw, 2*credentialContextWindow, classify.IsKeyLabel)
+	return labelledBy(data, raw, 2*credentialContextWindow, classify.IsPasswordHint)
 }
 
 // labelledBy reports whether any occurrence of raw follows, within window bytes, a label isLabel matches.
@@ -285,6 +285,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 				return false
 			}
 			found = true
+			off = s - 1 - strings.Index(u, ":"+pw+"@") + len(u) // its own path may repeat the word (/fake)
 		} else if s > 0 && data[s-1] == '/' && bytes.HasPrefix(data[e:], []byte(":"+pw+"@")) {
 			continue // the same word as this login's username (fake:fake@)
 		} else if s > 0 && (isIdentByte(data[s-1]) || strings.IndexByte(":/=", data[s-1]) >= 0) && (e == len(data) || !isIdentByte(data[e])) ||
@@ -351,8 +352,8 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 	for host6 := false; hi < len(data) && !stop(hi, "") && (data[hi] != ']' || host6); hi++ {
 		host6 = data[hi] == '[' || host6 && data[hi] != ']'
 	}
-	if hi+1 < len(data) && (data[hi] == ')' || data[hi] == ']') && (isIdentByte(data[hi+1]) || strings.IndexByte("/?;&#%=", data[hi+1]) >= 0) {
-		joined = true // the bracket is part of the URL (/app)blue?x=, /app]?x=), which runs on
+	if hi+1 < len(data) && (data[hi] == ')' || data[hi] == ']') && data[hi+1] > ' ' && strings.IndexByte("\"'`,;)]}>\\", data[hi+1]) < 0 {
+		joined = true // the bracket is part of the URL (/app)blue?x=, /db)~x?host=), which runs on
 	}
 	j, escaped := hi, hi < len(data) && data[hi] == '\\'
 	if escaped {
@@ -380,19 +381,26 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 			}
 			return k
 		}
-		keyAt := func(k int) bool { // a JSON or YAML key: "name":
+		nextItem := func(k int) bool { // a new key, keyword argument or URL, which cannot extend a host: "name":, echo=, "redis://…"
 			if escaped && k < len(data) && data[k] == '\\' {
 				k++
 			}
 			if !quote(k) {
-				return false
+				w := k
+				for w < len(data) && isIdentByte(data[w]) {
+					w++
+				}
+				return w > k && w+1 < len(data) && data[w] == '=' && data[w+1] != '='
 			}
 			end := bytes.IndexByte(data[k+1:], data[k])
-			rest := []byte{}
-			if end >= 0 {
-				rest = bytes.TrimLeft(data[k+2+end:], " ")
+			if end < 0 {
+				return false
 			}
-			return len(rest) > 0 && rest[0] == ':'
+			item, rest := data[k+1:k+1+end], bytes.TrimLeft(data[k+2+end:], " ")
+			c := bytes.IndexByte(item, ':')
+			scheme := c > 0 && len(bytes.TrimLeft(item[:c], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+.-")) == 0 &&
+				(bytes.HasPrefix(item[c+1:], []byte("//")) || bytes.HasPrefix(item[c+1:], []byte(`\/\/`)))
+			return scheme || len(rest) > 0 && rest[0] == ':'
 		}
 		k := skip(j + 1)
 		for k < len(data) && strings.IndexByte(")]}", data[k]) >= 0 {
@@ -405,11 +413,11 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		prefixed := quote(w) || escaped && w+1 < len(data) && data[w] == '\\' && quote(w+1) // f".acme.io"
 		// Only the end of the statement may follow the string: anything else (an operator, another
 		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one or another literal.
-		ends := k == len(data) || data[k] == ';' || escaped && data[k] == '"' || data[k] == ',' && keyAt(skip(k+1)) ||
+		ends := k == len(data) || data[k] == ';' || escaped && data[k] == '"' || data[k] == ',' && nextItem(skip(k+1)) ||
 			newline && (isIdentByte(data[k]) && !prefixed || strings.IndexByte("<{[*", data[k]) >= 0)
 		joined = joined || !ends
 	}
-	return string(data[lo:hi]), joined
+	return strings.TrimSuffix(string(data[lo:hi]), ";"), joined // a shell statement's ;
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.

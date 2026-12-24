@@ -119,6 +119,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DB=postgresql://app:fake@127.0.0.1/app(blue)?sslmode=require&password=" + pw,
 		`DB="postgresql://app:fake@127.0.0.1/app)blue?sslmode=require&password=` + pw + `"`,
 		`DB="postgresql://app:fake@127.0.0.1/app]?sslmode=require&password=` + pw + `"`,
+		`DB="postgresql://app:fake@127.0.0.1/db)~archive?host=db.acme.io&password=` + pw + `"`,
+		`DB="postgresql://app:fake@127.0.0.1/db)+x?host=db.acme.io&password=` + pw + `"`,
 		"DB=postgresql://app:fake@127.0.0.1/app%3Fpassword%3D" + pw,
 		"DB=postgresql://app:fake@" + pw + "@127.0.0.1/app",
 		"DB=postgresql://app:fake@[::1]:5432/app?password=" + pw,
@@ -157,6 +159,11 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("fake", `DATABASE_URL: "postgresql://app:fake@localhost/app" # local only`))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("fake", "# this db is fake on purpose\nDB=postgresql://app:fake@127.0.0.1/app"))
+	require.True(t, local("unused", "export DATABASE_URL=postgresql://app:unused@localhost/none;"))
+	require.True(t, local("unused", `create_engine("postgresql://app:unused@127.0.0.1:1/none", echo=True)`))
+	require.True(t, local("fake", `{"urls":["redis://app:fake@localhost/0","redis://app:fake@localhost/1"]}`))
+	require.True(t, local("fake", `{"output":"{\"urls\":[\"redis:\/\/app:fake@localhost\/0\", \"redis:\/\/app:fake@localhost\/1\"]}"}`))
+	require.True(t, local("unused", "DB=postgresql://app:unused@127.0.0.1/unused"))
 	require.True(t, local("unused", "engine = create_engine(\"postgresql://app:unused@127.0.0.1:1/none\")\nengine.dispose()"))
 	require.True(t, local("unused", strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40)))
 	require.True(t, local("unused", `{"output":"DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\""}`))
@@ -229,6 +236,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"MaxMindLicense", "dbipCountryCodes", `curl https://geoip.maxmind.com --user '482913:dbipCountryCodes'`},
 		{"MaxMindLicense", "dbipCountryCodes", "curl -u 482913:dbipCountryCodes https://geoip.maxmind.com"},
 		{"MaxMindLicense", "dbipCountryCodes", `requests.get("https://geoip.maxmind.com", auth=("482913", "dbipCountryCodes"))`},
+		{"TomorrowIO", "tomorrowClientName", `tomorrow {"TokenValue": "tomorrowClientName"}`},
+		{"MaxMindLicense", "dbipCountryCodes", `curl_easy_setopt(curl, /* MaxMind */ CURLOPT_USERPWD, "482913:dbipCountryCodes");`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrow weather {"tokenValue": "tomorrowClientName"}`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrow {"apikeyValue": "tomorrowClientName"}`},
 		{"TomorrowIO", "tomorrowClientName", "TOMORROW_APPKEY=tomorrowClientName"},
