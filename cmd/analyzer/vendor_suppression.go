@@ -327,7 +327,8 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 // urlAround returns the URL containing data[at], from its scheme to the first character a URL
 // cannot hold: a space, quote or closing bracket, or an escaped line break or quote. It starts after KEY=,
 // a comma or an opening bracket; a template inside it (localhost{suffix}, localhost<%= x %>) stays in, so the
-// host is not local. joined reports a closing quote followed by a concatenation (" + suffix).
+// host is not local. joined reports a URL that runs on: a quote followed by a concatenation (" + suffix) or
+// a closing bracket followed by more URL text.
 func urlAround(data []byte, at int) (login string, joined bool) {
 	stop := func(i int, also string) bool {
 		escape := func(j int) bool {
@@ -342,6 +343,9 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 	for hi < len(data) && !stop(hi, "") {
 		hi++
 	}
+	if hi+1 < len(data) && data[hi] == ')' && (isIdentByte(data[hi+1]) || strings.IndexByte("/?;&#%=", data[hi+1]) >= 0) {
+		joined = true // the bracket is part of the URL (/app)blue?x=), which runs on
+	}
 	j := hi
 	if j < len(data) && data[j] == '\\' {
 		j++
@@ -351,7 +355,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		for j < len(data) && data[j] == ' ' {
 			j++
 		}
-		joined = j < len(data) && strings.IndexByte("+.|&~", data[j]) >= 0
+		joined = joined || j < len(data) && strings.IndexByte("+.|&~", data[j]) >= 0
 	}
 	return string(data[lo:hi]), joined
 }

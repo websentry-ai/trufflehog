@@ -495,7 +495,7 @@ var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key
 // keyLabelPat finds a credential word starting a word or camel part, or glued to a vendor name (tomorrowiokey), in the
 // text before a value (tomorrowKey =, TOMORROW_KEYS:, maxmind license, tomorrowkey=, Secret access key),
 // whatever the syntax between them; a word that merely contains one (monkey, tomorrowKeyboard) does not count.
-var keyLabelPat = regexp.MustCompile("(?:[a-z0-9](?:K(?i:ey)|L(?i:icense)|T(?i:oken)|S(?i:ecret)|P(?i:assword)|C(?i:redential))|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential)|(?i:(?:license|api|secret|access|auth|tomorrow|maxmind|geoip)[a-z]{0,8}(?:key|token|license)))s?(?:[^a-z]|$)")
+var keyLabelPat = regexp.MustCompile("(?:[a-z0-9](?:K(?i:ey)|L(?i:icense)|T(?i:oken)|S(?i:ecret)|P(?i:assword)|C(?i:redential))|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential)|(?i:(?:license|api|secret|access|auth|tomorrow|maxmind|geoip)[a-z]{0,8}(?:key|token|license)))(?i:s)?(?:[^A-Za-z]|$)")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)
