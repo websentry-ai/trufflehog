@@ -277,7 +277,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		s, e := off+i, off+i+len(pw)
 		off = e
 		if s > 0 && data[s-1] == ':' && e < len(data) && data[e] == '@' {
-			if p, ok := localLogin(urlAround(data, s-1)); !ok || p != pw {
+			if p, local, ok := parseLogin(urlAround(data, s-1)); !ok || !local || p != pw {
 				return false
 			}
 			found = true
@@ -288,37 +288,38 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 }
 
 // dummyCandidate returns the never-working password a finding holds: the finding itself, or the
-// password of a local login URL.
+// password of a local login URL. A match that stops at its '@' leaves the host to the text check.
 func dummyCandidate(raw string) (string, bool) {
 	pw := raw
 	if strings.Contains(strings.ReplaceAll(raw, `\/`, "/"), "://") {
-		var ok bool
-		if pw, ok = localLogin(raw); !ok {
+		var local, ok bool
+		if pw, local, ok = parseLogin(raw); !ok || !local && !strings.HasSuffix(raw, "@") {
 			return "", false
 		}
 	}
 	return pw, classify.IsUnusedPassword(pw)
 }
 
-// localLogin returns the password of a non-web connection string to this machine with a plain
-// username, no path or a plain database name, and no parameters, where a real password could hide.
-func localLogin(raw string) (string, bool) {
+// parseLogin reads a non-web connection string with a plain username, no path or a plain database
+// name, and no parameters where a real password could hide; local reports a host on this machine.
+func parseLogin(raw string) (pw string, local, ok bool) {
 	raw = strings.ReplaceAll(raw, `\/`, "/")
 	if len(raw) > 5 && strings.EqualFold(raw[:5], "jdbc:") {
 		raw = raw[5:]
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.User == nil || strings.ContainsAny(raw, "?#;&=,%\\") ||
-		u.Path != "" && u.Path != "/" && !classify.IsPlainUsername(strings.Trim(u.Path, "/")) || slices.Contains([]string{"http", "https", "ws", "wss"}, strings.ToLower(u.Scheme)) {
-		return "", false
+		u.Path != "" && u.Path != "/" && !classify.IsPlainUsername(strings.Trim(u.Path, "/")) ||
+		slices.ContainsFunc(strings.Split(strings.ToLower(u.Scheme), "+"), func(p string) bool { return slices.Contains([]string{"http", "https", "ws", "wss"}, p) }) {
+		return "", false, false
 	}
-	pw, ok := u.User.Password()
+	pw, ok = u.User.Password()
 	if name := u.User.Username(); !ok || name != "" && !classify.IsPlainUsername(name) {
-		return "", false
+		return "", false, false
 	}
 	host := strings.ToLower(u.Hostname())
 	ip := net.ParseIP(host)
-	return pw, host == "" || host == "localhost" || ip != nil && ip.IsLoopback() // no host: a local socket
+	return pw, host == "localhost" || ip != nil && ip.IsLoopback(), true
 }
 
 // urlAround returns the URL containing data[at], from its scheme to the first character a URL
