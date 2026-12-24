@@ -494,7 +494,7 @@ var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key
 
 // keyLabelPat matches a credential label in camel, upper or snake case (tomorrowKey =, setTomorrowToken(,
 // TOMORROWKEY=, MAXMIND_LICENSE=, license:, licensekey=, tomorrowKey string =, getenv("TOMORROW_KEY", ), which the patterns above skip to stay out of monkey=.
-var keyLabelPat = regexp.MustCompile("(?:[A-Za-z0-9](?:Key|License|Token|Secret|Password|Credential|KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL)|(?:[_-]|\\b)(?i:key|license|token|secret|password|credential)|(?i:license|api|secret|access|auth)(?:key|token))(?:\\\\*[\"'`\\]])*\\s*(?:\\s\\w+\\s*=|:\\s*&?[\\w|&<>\\[\\]. ']+=|:=|:-|[=-]>|\\?\\?|\\|\\||[:=(,>]|\\s)\\s*(?:\\\\*[\"'`])?\\s*$")
+var keyLabelPat = regexp.MustCompile("(?:[A-Za-z0-9](?:Key|License|Token|Secret|Password|Credential|KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL)|(?:[_-]|\\b)(?i:key|license|token|secret|password|credential)|(?i:license|api|secret|access|auth)(?:key|token))(?:\\\\*[\"'`\\]])*\\s*(?:\\s\\w+\\s*=|:\\s*&?[\\w|&<>\\[\\]. '?,\"]+=|:=|:-|[=-]>|\\?\\?|\\|\\||[:=(,>]|\\s)\\s*(?:\\\\*[\"'`])?\\s*$")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)

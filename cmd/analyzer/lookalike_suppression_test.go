@@ -178,6 +178,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind license: dbipCountryCodes"},
 		{"MaxMindLicense", "dbipCountryCodes", "geoip_licensekey=dbipCountryCodes"},
 		{"TomorrowIO", "tomorrowClientName", "tomorrowKEY=tomorrowClientName"},
+		{"TomorrowIO", "tomorrowClientName", `val tomorrowKey: String? = "tomorrowClientName"`},
+		{"TomorrowIO", "tomorrowClientName", `tomorrowKey: Annotated[str, "weather"] = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `os.getenv("TOMORROW_KEY", "tomorrowClientName")`},
 		{"TomorrowIO", "tomorrowClientName", `process.env.tomorrowKey ?? "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `${TOMORROW_KEY:-tomorrowClientName}`},
