@@ -193,8 +193,8 @@ func credentialSuffixLabeled(data []byte, raw string) bool {
 	return labelledBy(data, raw, credentialContextWindow, classify.IsCredentialSuffixLabel)
 }
 
-// keyLabelled reports a value under a key label in any case (tomorrowKey =), read over a wider
-// window so a type annotation (: Readonly<string> | undefined =) still shows the label.
+// keyLabelled reports a value with a key label in any case shortly before it (tomorrowKey =, a YAML
+// block, a type annotation or a CSV header), where a name-shaped value may still be the key.
 func keyLabelled(data []byte, raw string) bool {
 	return labelledBy(data, raw, 2*credentialContextWindow, classify.IsKeyLabel)
 }

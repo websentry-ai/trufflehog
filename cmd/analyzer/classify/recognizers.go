@@ -492,10 +492,10 @@ func IsCredentialAssignment(before string) bool {
 // labelled as a real key; a benign "Jira Cloud ID:" tail (ends in id) does not match.
 var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)[\"'`\\] ]*[:=]\\s*[\"'`]?\\s*$")
 
-// keyLabelPat matches a credential label in camel, upper or snake case, or glued to a vendor name
-// (tomorrowKey =, setTomorrowToken(, TOMORROWKEY=, MAXMIND_LICENSE=, license:, tomorrowkey=,
-// tomorrowKey string =, tomorrowKey ||=, getenv("TOMORROW_KEY", ), but not inside a word (monkey=).
-var keyLabelPat = regexp.MustCompile("(?:[A-Za-z0-9](?:Key|License|Token|Secret|Password|Credential|KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL)|(?:[_-]|\\b)(?i:key|license|token|secret|password|credential)|(?i:license|api|secret|access|auth|tomorrow|maxmind|geoip)(?:key|token|license))(?:\\\\*[\"'`\\]])*\\s*(?:\\s\\w+\\s*=|:\\s*&?[\\w|&<>\\[\\]. '?,\"]+=|:=|:-|[=-]>|(?:\\?\\?|\\|\\|)=?|[:=(,>]|\\s)\\s*(?:/\\*.*?\\*/\\s*)*(?:\\\\*[\"'`])?\\s*$")
+// keyLabelPat finds a credential word starting a word or camel part, or glued to a vendor name, in the
+// text before a value (tomorrowKey =, TOMORROW_KEYS:, maxmind license, tomorrowkey=, Secret access key),
+// whatever the syntax between them; a word that merely ends in one (monkey) does not count.
+var keyLabelPat = regexp.MustCompile("[A-Za-z0-9](?:Key|License|Token|Secret|Password|Credential|KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL)|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential)|(?i:license|api|secret|access|auth|tomorrow|maxmind|geoip)(?:key|token|license)")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)
