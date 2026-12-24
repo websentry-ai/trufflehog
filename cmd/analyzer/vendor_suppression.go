@@ -287,8 +287,9 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			found = true
 		} else if s > 0 && data[s-1] == '/' && bytes.HasPrefix(data[e:], []byte(":"+pw+"@")) {
 			continue // the same word as this login's username (fake:fake@)
-		} else if s > 0 && isIdentByte(data[s-1]) && (e == len(data) || !isIdentByte(data[e])) {
-			return false // glued after other text (-pfake, %3Dfake), it may be another password
+		} else if s > 0 && (isIdentByte(data[s-1]) || strings.IndexByte(":/", data[s-1]) >= 0) && (e == len(data) || !isIdentByte(data[e])) ||
+			e < len(data) && data[e] == '@' {
+			return false // glued after other text or into a login (-pfake, %3Dfake, app:fake, app/fake@db), it may be another password
 		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[max(0, s-credentialContextWindow):s])) {
 			return false // a word after a password label or flag (PASSWORD=fake, -p fake) may be another password
 		}

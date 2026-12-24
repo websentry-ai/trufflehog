@@ -145,7 +145,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		require.False(t, local("fake", "DB=postgresql://"+user+":fake@localhost/app"), user)
 	}
 	// The same word standing on its own elsewhere may be another password.
-	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", "PASSWORD%253Dinvalid", `PASSWORD\075invalid`, "PASSWORD=3Dinvalid", "ldapsearch -winvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `{"admin_password": "invalid"}`, "PASSWORD:\ninvalid", "DB_PW=invalid", `{"pw": "invalid"}`, "redis-cli AUTH invalid", "curl --auth invalid"} {
+	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", "PASSWORD%253Dinvalid", `PASSWORD\075invalid`, "PASSWORD=3Dinvalid", "ldapsearch -winvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `{"admin_password": "invalid"}`, "PASSWORD:\ninvalid", "DB_PW=invalid", `{"pw": "invalid"}`, "redis-cli AUTH invalid", "curl --auth invalid", "sqlplus app/invalid@//db.acme.io:1521/ORCL", "db.acme.io:5432:app:app:invalid", `ALTER USER app IDENTIFIED BY "invalid"`, "CREDS=app:invalid", `{"secretValue": "invalid"}`} {
 		require.False(t, local("invalid", "BROKER=kafka://app:invalid@localhost:9092\n"+other), other)
 	}
 	// A longer name starting with the word, repeated logins and JSON-encoded output are fine.
@@ -228,6 +228,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"MaxMindLicense", "dbipCountryCodes", `curl https://geoip.maxmind.com --user '482913:dbipCountryCodes'`},
 		{"MaxMindLicense", "dbipCountryCodes", "curl -u 482913:dbipCountryCodes https://geoip.maxmind.com"},
 		{"MaxMindLicense", "dbipCountryCodes", `requests.get("https://geoip.maxmind.com", auth=("482913", "dbipCountryCodes"))`},
+		{"TomorrowIO", "tomorrowClientName", `tomorrow weather {"tokenValue": "tomorrowClientName"}`},
+		{"TomorrowIO", "tomorrowClientName", `tomorrow {"apikeyValue": "tomorrowClientName"}`},
 		{"TomorrowIO", "tomorrowClientName", "TOMORROW_APPKEY=tomorrowClientName"},
 		{"TomorrowIO", "tomorrowClientName", "tomorrow_clientkey: tomorrowClientName"},
 		{"TomorrowIO", "tomorrowClientName", "tomorrowPrivatekey = tomorrowClientName"},
