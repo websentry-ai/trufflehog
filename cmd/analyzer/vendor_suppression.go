@@ -353,7 +353,10 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 	if j < len(data) && strings.IndexByte("\"'`", data[j]) >= 0 {
 		j++
 		k := j
-		for k < len(data) && data[k] == ' ' {
+		for k < len(data) && (data[k] <= ' ' || data[k] == '\\' && k+1 < len(data) && strings.IndexByte("nrt", data[k+1]) >= 0) {
+			if data[k] == '\\' {
+				k++ // an escaped line break or tab in JSON output
+			}
 			k++
 		}
 		// The string goes on: an operator, another literal (not the enclosing JSON string's end), a
