@@ -287,7 +287,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			found = true
 		} else if s > 0 && data[s-1] == '/' && bytes.HasPrefix(data[e:], []byte(":"+pw+"@")) {
 			continue // the same word as this login's username (fake:fake@)
-		} else if s > 0 && isIdentByte(data[s-1]) {
+		} else if s > 0 && isIdentByte(data[s-1]) && (e == len(data) || !isIdentByte(data[e])) {
 			return false // glued after other text (-pfake, %3Dfake), it may be another password
 		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[max(0, s-credentialContextWindow):s])) {
 			return false // a word after a password label or flag (PASSWORD=fake, -p fake) may be another password
@@ -359,19 +359,40 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 	}
 	quote := func(i int) bool { return i < len(data) && strings.IndexByte("\"'`", data[i]) >= 0 }
 	if quote(j) {
-		j++
-		k, newline := j, false
-		for k < len(data) && (data[k] <= ' ' || data[k] == '\\' && k+1 < len(data) && strings.IndexByte("nrt", data[k+1]) >= 0) {
-			if data[k] == '\\' {
-				k++ // an escaped line break or tab in JSON output
+		newline := false
+		skip := func(k int) int { // spaces, line breaks and their JSON escapes
+			for k < len(data) && (data[k] <= ' ' || data[k] == '\\' && k+1 < len(data) && strings.IndexByte("nrt", data[k+1]) >= 0) {
+				if data[k] == '\\' {
+					k++
+				}
+				newline = newline || data[k] == '\n' || data[k] == '\r' || data[k-1] == '\\' && data[k] != 't'
+				k++
 			}
-			newline = newline || data[k] == '\n' || data[k] == '\r' || data[k-1] == '\\' && data[k] != 't'
-			k++
+			return k
+		}
+		keyAt := func(k int) bool { // a JSON or YAML key: "name":
+			if escaped && k < len(data) && data[k] == '\\' {
+				k++
+			}
+			if !quote(k) {
+				return false
+			}
+			end := bytes.IndexByte(data[k+1:], data[k])
+			rest := []byte{}
+			if end >= 0 {
+				rest = bytes.TrimLeft(data[k+2+end:], " ")
+			}
+			return len(rest) > 0 && rest[0] == ':'
+		}
+		k := skip(j + 1)
+		for k < len(data) && strings.IndexByte(")]}", data[k]) >= 0 {
+			k = skip(k + 1)
 		}
 		// Only the end of the statement may follow the string: anything else (an operator, another
 		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one.
-		ends := k == len(data) || strings.IndexByte(";)]}", data[k]) >= 0 || escaped && k == j && data[k] == '"' ||
-			newline && (isIdentByte(data[k]) || strings.IndexByte("#/<{[*", data[k]) >= 0)
+		ends := k == len(data) || data[k] == ';' || data[k] == '#' || bytes.HasPrefix(data[k:], []byte("//")) ||
+			escaped && data[k] == '"' || data[k] == ',' && keyAt(skip(k+1)) ||
+			newline && (isIdentByte(data[k]) || strings.IndexByte("<{[*", data[k]) >= 0)
 		joined = joined || !ends
 	}
 	return string(data[lo:hi]), joined
