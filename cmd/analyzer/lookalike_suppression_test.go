@@ -79,6 +79,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		`url = "postgresql://app:fake@localhost" % suffix`,
 		`url := strings.Join([]string{"redis://app:fake@localhost", ".acme.io:6379/0"}, "")`,
 		`url = ("redis://app:fake@localhost") + ".acme.io:6379/0"`,
+		"url = (\"redis://app:fake@localhost\"  # dev\n       \".acme.io:6379/0\")",
+		"url = (\"redis://app:fake@localhost\"  // dev\n       + \".acme.io:6379/0\")",
 		"hosts = ('redis://app:fake@localhost',\n         '.acme.io')",
 		`{"output":"url = \"redis://admin:fake@localhost\" \".acme.io:6379/0\""}`,
 		"url = (\"postgresql://app:fake@localhost\"\n       \".acme.io/app\")",
@@ -219,6 +221,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey = os.getenv("X") or "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey ??= "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey = /* from dashboard */ "tomorrowClientName"`},
+		{"MaxMindLicense", "dbipCountryCodes", `curl https://geoip.maxmind.com --user '482913:dbipCountryCodes'`},
+		{"MaxMindLicense", "dbipCountryCodes", "curl -u 482913:dbipCountryCodes https://geoip.maxmind.com"},
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))
 		require.False(t, got, c[2])

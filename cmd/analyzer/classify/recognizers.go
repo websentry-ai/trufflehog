@@ -495,8 +495,9 @@ var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key
 // keyLabelPat finds a credential word starting a word or camel part, or glued to a vendor name (tomorrowiokey), in the
 // text before a value (tomorrowKey =, TOMORROW_KEYS:, maxmind license, tomorrowkey=, Secret access key),
 // whatever the syntax between them, and may be followed by another camel part (tomorrowApiKeyValue); a word
-// that merely contains one (monkey, tomorrowKeyboard, KEYBOARD) does not count.
-var keyLabelPat = regexp.MustCompile("[A-Za-z0-9](?:Key|License|Token|Secret|Password|Credential)s?(?:[^a-z]|$)|(?:[a-z0-9](?:KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL)|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential)|(?i:(?:license|api|secret|access|auth|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license)))(?i:s)?(?:[^A-Za-z]|$)")
+// that merely contains one (monkey, tomorrowKeyboard, KEYBOARD) does not count. The password slot of
+// curl's --user account: also counts.
+var keyLabelPat = regexp.MustCompile("[A-Za-z0-9](?:Key|License|Token|Secret|Password|Credential)s?(?:[^a-z]|$)|(?:[a-z0-9](?:KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL)|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential)|(?i:(?:license|api|secret|access|auth|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license)))(?i:s)?(?:[^A-Za-z]|$)|(?:^|\\s)--?u(?:ser)?[\\s=]*['\"]?[^\\s'\":]*:$")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)

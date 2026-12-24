@@ -360,8 +360,17 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 	quote := func(i int) bool { return i < len(data) && strings.IndexByte("\"'`", data[i]) >= 0 }
 	if quote(j) {
 		newline := false
-		skip := func(k int) int { // spaces, line breaks and their JSON escapes
-			for k < len(data) && (data[k] <= ' ' || data[k] == '\\' && k+1 < len(data) && strings.IndexByte("nrt", data[k+1]) >= 0) {
+		skip := func(k int) int { // spaces, line breaks, their JSON escapes, and comments up to the line end
+			for k < len(data) {
+				if data[k] == '#' || bytes.HasPrefix(data[k:], []byte("//")) {
+					for k < len(data) && data[k] != '\n' && data[k] != '\r' && !(escaped && bytes.HasPrefix(data[k:], []byte(`\n`))) {
+						k++
+					}
+					continue
+				}
+				if data[k] > ' ' && (data[k] != '\\' || k+1 == len(data) || strings.IndexByte("nrt", data[k+1]) < 0) {
+					break
+				}
 				if data[k] == '\\' {
 					k++
 				}
@@ -390,8 +399,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		}
 		// Only the end of the statement may follow the string: anything else (an operator, another
 		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one.
-		ends := k == len(data) || data[k] == ';' || data[k] == '#' || bytes.HasPrefix(data[k:], []byte("//")) ||
-			escaped && data[k] == '"' || data[k] == ',' && keyAt(skip(k+1)) ||
+		ends := k == len(data) || data[k] == ';' || escaped && data[k] == '"' || data[k] == ',' && keyAt(skip(k+1)) ||
 			newline && (isIdentByte(data[k]) || strings.IndexByte("<{[*", data[k]) >= 0)
 		joined = joined || !ends
 	}
