@@ -91,6 +91,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DB=postgresql://app:fake@127.0.0.1/app,password=" + pw,
 		"DB=postgresql://app:fake@127.0.0.1/app&password=" + pw,
 		"DB=postgresql://app:fake@127.0.0.1/app#" + pw,
+		"DB=postgresql://app:fake@127.0.0.1/app(blue)?sslmode=require&password=" + pw,
 		"DB=postgresql://app:fake@127.0.0.1/app%3Fpassword%3D" + pw,
 		"DB=postgresql://app:fake@" + pw + "@127.0.0.1/app",
 		"DB=postgresql://app:fake@[::1]:5432/app?password=" + pw,
@@ -197,7 +198,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	require.Contains(t, scanTypes(s, `tomorrowKey = "RecentTomorrowForecastsCardViews"`), "TomorrowIO")
 	require.Contains(t, scanTypes(s, "tomorrowiokey=RecentTomorrowForecastsCardViews"), "TomorrowIO")
 	// A word that merely ends in key is not a key label.
-	for _, text := range []string{"tomorrow monkey=tomorrowClientName", "tomorrow MONKEY=tomorrowClientName", "tomorrow keyboard shortcut tomorrowClientName", "tomorrow Tokenizer output tomorrowClientName"} {
+	for _, text := range []string{"tomorrow monkey=tomorrowClientName", "tomorrow MONKEY=tomorrowClientName", "tomorrow keyboard shortcut tomorrowClientName", "tomorrow Tokenizer output tomorrowClientName", "const tomorrowKeyboard = tomorrowClientName"} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "tomorrowClientName"}, []byte(text))
 		require.True(t, got, text)
 	}

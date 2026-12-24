@@ -323,14 +323,14 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 }
 
 // urlAround returns the URL containing data[at], from its scheme to the first character a URL
-// cannot hold: a space, quote or bracket, or an escaped line break or quote. It starts after KEY= or a comma;
-// a template inside it (localhost{suffix}) stays in, so the host does not read as local.
+// cannot hold: a space, quote or closing bracket, or an escaped line break or quote. It starts after KEY=,
+// a comma or an opening bracket; a template inside it (localhost{suffix}) stays in, so the host is not local.
 func urlAround(data []byte, at int) string {
 	stop := func(i int, also string) bool {
-		return data[i] <= ' ' || strings.IndexByte("\"'`<>()"+also, data[i]) >= 0 || data[i] == '\\' && i+1 < len(data) && strings.IndexByte("nrt\"'", data[i+1]) >= 0
+		return data[i] <= ' ' || strings.IndexByte("\"'`<>)"+also, data[i]) >= 0 || data[i] == '\\' && i+1 < len(data) && strings.IndexByte("nrt\"'", data[i+1]) >= 0
 	}
 	lo, hi := at, at
-	for lo > 0 && !stop(lo-1, "=,") {
+	for lo > 0 && !stop(lo-1, "=,(") {
 		lo--
 	}
 	for hi < len(data) && !stop(hi, "") {
