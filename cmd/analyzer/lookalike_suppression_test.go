@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
@@ -145,7 +146,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		require.False(t, local("fake", "DB=postgresql://"+user+":fake@localhost/app"), user)
 	}
 	// The same word standing on its own elsewhere may be another password.
-	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", "PASSWORD%253Dinvalid", `PASSWORD\075invalid`, "PASSWORD=3Dinvalid", "ldapsearch -winvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `{"admin_password": "invalid"}`, "PASSWORD:\ninvalid", "DB_PW=invalid", `{"pw": "invalid"}`, "redis-cli AUTH invalid", "curl --auth invalid", "sqlplus app/invalid@//db.acme.io:1521/ORCL", "db.acme.io:5432:app:app:invalid", `ALTER USER app IDENTIFIED BY "invalid"`, "CREDS=app:invalid", `{"secretValue": "invalid"}`} {
+	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", "PASSWORD%253Dinvalid", `PASSWORD\075invalid`, "PASSWORD=3Dinvalid", "ldapsearch -winvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `{"admin_password": "invalid"}`, "PASSWORD:\ninvalid", "DB_PW=invalid", `{"pw": "invalid"}`, "redis-cli AUTH invalid", "curl --auth invalid", "sqlplus app/invalid@//db.acme.io:1521/ORCL", "db.acme.io:5432:app:app:invalid", `ALTER USER app IDENTIFIED BY "invalid"`, "CREDS=app:invalid", `{"secretValue": "invalid"}`, "mysql -uapp -p'invalid' -h db.acme.io", `ldapsearch -w"invalid"`, "CREDS=invalid"} {
 		require.False(t, local("invalid", "BROKER=kafka://app:invalid@localhost:9092\n"+other), other)
 	}
 	// A longer name starting with the word, repeated logins and JSON-encoded output are fine.
@@ -290,4 +291,12 @@ func TestIsPlainUsername(t *testing.T) {
 	} {
 		require.Equal(t, want, classify.IsPlainUsername(v), v)
 	}
+}
+
+// Comments after many quoted logins on one line are read once each, so the check stays linear.
+func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
+	text := []byte(strings.Repeat(`"postgresql://app:fake@127.0.0.1"#`, 30_000))
+	t0 := time.Now()
+	dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, text)
+	require.Less(t, time.Since(t0), 2*time.Second)
 }
