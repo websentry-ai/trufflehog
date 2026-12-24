@@ -188,6 +188,7 @@ func TestLookalike_FilePathIsNotASecret(t *testing.T) {
 		{"~/work/checkout/service", "azure cache at ~/work/checkout/service", true},
 		{"/home/deploy/keys/main", "azure path /home/deploy/keys/main", true},
 		{"/home/deploy/keys/main", "client_secret = /home/deploy/keys/main", false},
+		{"/home/deploy/keys/main", `clientSecret := "/home/deploy/keys/main"`, false},
 		{"/aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", "azure /aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", false},
 		{"/QzkLm/PwrTfYhN/vXcJqAbDeFgHiJkLmN", "azure /QzkLm/PwrTfYhN/vXcJqAbDeFgHiJkLmN", false},
 	} {

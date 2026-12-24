@@ -170,7 +170,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 		return true, reasonVendorStructuralEmbedded
 	}
 	// A path made only of words is never a token, whatever detector read it.
-	if classify.IsFilePath(f.raw) && !credentialVetoed(data, f.raw) {
+	if classify.IsFilePath(f.raw) && !credentialVetoed(data, f.raw) && !labelledBy(data, f.raw, classify.IsKeyLabel) {
 		return true, reasonVendorStructuralCode
 	}
 	rule, ok := vendorStructuralRules[f.EntityType]
