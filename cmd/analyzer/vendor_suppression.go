@@ -350,8 +350,8 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 	for host6 := false; hi < len(data) && !stop(hi, "") && (data[hi] != ']' || host6); hi++ {
 		host6 = data[hi] == '[' || host6 && data[hi] != ']'
 	}
-	if hi+1 < len(data) && data[hi] == ')' && (isIdentByte(data[hi+1]) || strings.IndexByte("/?;&#%=", data[hi+1]) >= 0) {
-		joined = true // the bracket is part of the URL (/app)blue?x=), which runs on
+	if hi+1 < len(data) && (data[hi] == ')' || data[hi] == ']') && (isIdentByte(data[hi+1]) || strings.IndexByte("/?;&#%=", data[hi+1]) >= 0) {
+		joined = true // the bracket is part of the URL (/app)blue?x=, /app]?x=), which runs on
 	}
 	j, escaped := hi, hi < len(data) && data[hi] == '\\'
 	if escaped {

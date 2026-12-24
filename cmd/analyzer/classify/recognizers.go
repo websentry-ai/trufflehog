@@ -497,7 +497,7 @@ var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key
 // whatever the syntax between them, and may be followed by another camel part (tomorrowApiKeyValue); a word
 // that merely contains one (monkey, tomorrowKeyboard, KEYBOARD) does not count. The password slot of
 // curl's --user account: also counts.
-var keyLabelPat = regexp.MustCompile("[A-Za-z0-9](?:Key|License|Token|Secret|Password|Credential)s?(?:[^a-z]|$)|(?:[a-z0-9](?:KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL)|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential)|(?i:(?:license|api|secret|access|auth|app|client|private|user|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license)))(?i:s)?(?:[^A-Za-z]|$)|(?:^|\\s)--?u(?:ser)?[\\s=]*['\"]?[^\\s'\":]*:$")
+var keyLabelPat = regexp.MustCompile("[A-Za-z0-9](?:Key|License|Token|Secret|Password|Credential|Auth)s?(?:[^a-z]|$)|(?:[a-z0-9](?:KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential|auth)|(?i:(?:license|api|secret|access|auth|app|client|private|user|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license)))(?i:s)?(?:[^A-Za-z]|$)|(?:^|\\s)--?u(?:ser)?[\\s=]*['\"]?[^\\s'\":]*:$")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)
@@ -507,8 +507,8 @@ func IsKeyLabel(before string) bool {
 	return keyLabelPat.MatchString(before)
 }
 
-// passwordHintPat finds a password label or flag (pass, pwd, DB_PW, redis AUTH, mysql -p, ldapsearch -w, redis-cli -a).
-var passwordHintPat = regexp.MustCompile(`(?i)pass|pwd|(?:^|[^a-z])(?:pw|auth)(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$)`)
+// passwordHintPat finds a password label or flag (pass, pwd, DB_PW, mysql -p, ldapsearch -w, redis-cli -a).
+var passwordHintPat = regexp.MustCompile(`(?i)pass|pwd|(?:^|[^a-z])pw(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$)`)
 
 // IsPasswordHint reports text that may introduce a password: a key label or a password label or flag.
 func IsPasswordHint(before string) bool {

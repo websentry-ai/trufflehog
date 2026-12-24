@@ -14,6 +14,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
+
+	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
 )
 
 func histogramSampleCount(t *testing.T, h prometheus.Histogram) uint64 {
@@ -185,4 +187,17 @@ func TestFilePathIsCountedAsEvaluated(t *testing.T) {
 	s.scan(context.Background(), []byte("/srv/borgbase"+path+"\n"), 0)
 	require.Equal(t, testutil.ToFloat64(suppressed)-beforeSuppressed, testutil.ToFloat64(evaluated)-before)
 	require.Equal(t, 1.0, testutil.ToFloat64(suppressed)-beforeSuppressed, "the path is dropped")
+}
+
+// A generic finding the URL rule drops is counted as evaluated too, so its suppression has a denominator.
+func TestGenericURLSuppressionIsCountedAsEvaluated(t *testing.T) {
+	s := &scanner{vendorMode: suppressionEnforce}
+	secret := "9xKq2vRt8mNpQrLwZbNhT4yUc6"
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues(customdetectors.EntropyName, s.vendorMode.String())
+	suppressed := findingsSuppressedTotal.WithLabelValues(reasonVendorStructuralInURL, customdetectors.EntropyName, s.vendorMode.String())
+	before, beforeSuppressed := testutil.ToFloat64(evaluated), testutil.ToFloat64(suppressed)
+	kept := s.applySuppression(context.Background(), []analyzeResult{{EntityType: customdetectors.EntropyName, raw: secret}}, []byte("https://example.com/x?t="+secret), nil)
+	require.Empty(t, kept)
+	require.Equal(t, 1.0, testutil.ToFloat64(suppressed)-beforeSuppressed)
+	require.Equal(t, 1.0, testutil.ToFloat64(evaluated)-before)
 }

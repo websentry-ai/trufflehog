@@ -529,9 +529,9 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	verdicts := map[[2]string]verdict{}
 	dummies := map[string]bool{}
 	for _, f := range in {
-		// Every finding a vendor rule can drop is counted, so each suppression has a denominator.
-		_, dummy := dummyCandidate(f.raw)
-		if s.vendorMode != suppressionOff && (dummy || !isGenericDetectorName(f.EntityType)) {
+		// Any finding can meet a vendor rule (a login, a URL or UUID, a vendor shape), so each is counted
+		// to give every suppression a denominator.
+		if s.vendorMode != suppressionOff {
 			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
 		}
 		key := [2]string{f.EntityType, f.raw}
