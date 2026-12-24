@@ -289,9 +289,10 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return true
 		}
 		// Elsewhere only as part of a longer name (unusedHosts); standing alone, after an escape
-		// (\nfake, \u003dfake) or a -p flag, it may be another password.
+		// (\nfake, \u003dfake, %3Dfake) or a -p flag, it may be another password.
 		standsAfter := s < 1 || !isIdentByte(d[s-1]) || s >= 2 && (escapedBreak(d, s-2) || string(d[s-2:s]) == "-p") ||
-			s >= 4 && string(d[s-4:s-2]) == `\x` || s >= 6 && string(d[s-6:s-4]) == `\u`
+			s >= 3 && d[s-3] == '%' || s >= 4 && string(d[s-4:s-2]) == `\x` || s >= 6 && string(d[s-6:s-4]) == `\u` ||
+			s >= 10 && string(d[s-10:s-8]) == `\U`
 		return !standsAfter || e < len(d) && isIdentByte(d[e])
 	}) {
 		return false
