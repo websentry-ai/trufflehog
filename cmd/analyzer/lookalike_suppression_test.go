@@ -193,10 +193,12 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	require.Contains(t, scanTypes(s, `tomorrowKey = "RecentTomorrowForecastsCardViews"`), "TomorrowIO")
 	require.Contains(t, scanTypes(s, "tomorrowiokey=RecentTomorrowForecastsCardViews"), "TomorrowIO")
 	// A word that merely ends in key is not a key label.
-	got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "tomorrowClientName"}, []byte("tomorrow monkey=tomorrowClientName"))
-	require.True(t, got)
+	for _, text := range []string{"tomorrow monkey=tomorrowClientName", "tomorrow MONKEY=tomorrowClientName", "tomorrow keyboard shortcut tomorrowClientName", "tomorrow Tokenizer output tomorrowClientName"} {
+		got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "tomorrowClientName"}, []byte(text))
+		require.True(t, got, text)
+	}
 	// Other rules keep ordinary camelCase names (cacheKey, i18nKey) as names.
-	got, _ = decideVendorSuppression(analyzeResult{EntityType: "Box", raw: "boxFolderListViewStateCacheValue"},
+	got, _ := decideVendorSuppression(analyzeResult{EntityType: "Box", raw: "boxFolderListViewStateCacheValue"},
 		[]byte(`box settings {"cacheKey": "boxFolderListViewStateCacheValue"}`))
 	require.True(t, got)
 	require.False(t, credentialSuffixLabeled([]byte(`{"cacheKey": "eks-use1-dev-gen-a"}`), "eks-use1-dev-gen-a"))
