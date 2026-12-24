@@ -363,7 +363,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		skip := func(k int) int { // spaces, line breaks, their JSON escapes, and comments up to the line end
 			for k < len(data) {
 				if data[k] == '#' || bytes.HasPrefix(data[k:], []byte("//")) {
-					for k < len(data) && data[k] != '\n' && data[k] != '\r' && !(escaped && bytes.HasPrefix(data[k:], []byte(`\n`))) {
+					for k < len(data) && data[k] != '\n' && data[k] != '\r' && !(data[k] == '\\' && k+1 < len(data) && strings.IndexByte("nr", data[k+1]) >= 0) {
 						k++
 					}
 					continue
