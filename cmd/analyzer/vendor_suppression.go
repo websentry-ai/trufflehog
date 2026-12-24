@@ -393,8 +393,16 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		// host=, "server": or "address": later in the same call or object may override it
 		nextItem := func(k int) bool {
 			rest := data[k:min(len(data), k+256)]
-			if i := bytes.IndexAny(rest, ")}"); i >= 0 {
-				rest = rest[:i]
+			for i, depth := 0, 0; i < len(rest); i++ {
+				if strings.IndexByte("([{", rest[i]) >= 0 {
+					depth++
+				} else if strings.IndexByte(")]}", rest[i]) >= 0 {
+					if depth == 0 {
+						rest = rest[:i] // the call's or object's own close
+						break
+					}
+					depth--
+				}
 			}
 			if hostKeyPat.Match(rest) {
 				return false
@@ -430,8 +438,10 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		for w < len(data) && (data[w] == ' ' || data[w] == '\t') {
 			w++
 		}
-		// A literal (f".acme.io") or a bare name ending the statement (a macro: DOMAIN_SUFFIX;) may extend the host.
-		value := quote(w) || w == len(data) || strings.IndexByte(";),]}\r\n\\", data[w]) >= 0
+		// A literal (f".acme.io"), a bare name ending the statement (a macro: DOMAIN_SUFFIX;) or an append
+		// (url += ".acme.io") may extend the host.
+		value := quote(w) || w == len(data) || strings.IndexByte(";),]}\r\n\\", data[w]) >= 0 ||
+			bytes.HasPrefix(data[w:], []byte("+=")) || bytes.HasPrefix(data[w:], []byte(".=")) || bytes.HasPrefix(data[w:], []byte("<<"))
 		// Only the end of the statement may follow the string: anything else (an operator, another
 		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one or with a value.
 		ends := k == len(data) || data[k] == ';' || data[k] == '-' && data[k-1] == ' ' && k+1 < len(data) && isIdentByte(data[k+1]) || escaped && data[k] == '"' || data[k] == ',' && nextItem(skip(k+1)) ||
