@@ -339,10 +339,10 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		return data[i] <= ' ' || strings.IndexByte("\"'`>)"+also, data[i]) >= 0 || escape(i) || escape(i-1)
 	}
 	lo, hi := at, at
-	for lo > 0 && !stop(lo-1, "=,(<") {
+	for lo > 0 && !stop(lo-1, "=,(<[") {
 		lo--
 	}
-	for hi < len(data) && !stop(hi, "") {
+	for hi < len(data) && !stop(hi, "") && (data[hi] != ']' || bytes.IndexByte(data[lo:hi], '[') >= 0) { // ] ends it unless it closes an IPv6 host
 		hi++
 	}
 	if hi+1 < len(data) && data[hi] == ')' && (isIdentByte(data[hi+1]) || strings.IndexByte("/?;&#%=", data[hi+1]) >= 0) {
@@ -352,7 +352,9 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 	if escaped {
 		j++
 	}
-	if j < len(data) && strings.IndexByte("\"'`", data[j]) >= 0 {
+	quote := func(i int) bool { return i < len(data) && strings.IndexByte("\"'`", data[i]) >= 0 }
+	isLetter := func(i int) bool { return i < len(data) && (data[i]|0x20) >= 'a' && (data[i]|0x20) <= 'z' }
+	if quote(j) {
 		j++
 		k := j
 		for k < len(data) && (data[k] <= ' ' || data[k] == '\\' && k+1 < len(data) && strings.IndexByte("nrt", data[k+1]) >= 0) {
@@ -364,7 +366,8 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		// The string goes on: an operator, another literal (not the enclosing JSON string's end), a
 		// variable, a line continuation, or a name glued to the quote.
 		joined = joined || k < len(data) && (strings.IndexByte("+.|&~$", data[k]) >= 0 ||
-			!escaped && strings.IndexByte("\"'`", data[k]) >= 0 || data[k] == '\\' && k+1 < len(data) && strings.IndexByte("\r\n", data[k+1]) >= 0 ||
+			!escaped && (quote(k) || isLetter(k) && (quote(k+1) || isLetter(k+1) && quote(k+2))) || // "x" f"y"
+			data[k] == '\\' && k+1 < len(data) && strings.IndexByte("\r\n", data[k+1]) >= 0 ||
 			k == j && isIdentByte(data[k]))
 	}
 	return string(data[lo:hi]), joined
