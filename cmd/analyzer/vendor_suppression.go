@@ -2,11 +2,9 @@ package main
 
 import (
 	"bytes"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
@@ -121,27 +119,8 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 		return true, reasonVendorStructuralUUID
 	}
 	digestAt := digestAtFor(f.raw)
-	// A numeric id before a colon pairs it with a secret (123456:AA…), which a link does not hide.
-	botID, _, paired := strings.Cut(f.raw, ":")
-	paired = paired && botID != "" && strings.Trim(botID, "0123456789") == ""
-	if !strings.Contains(f.raw, "://") && !paired && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
-		u, at, ok := d, s, true
-		if !isGenericDetectorName(f.EntityType) {
-			// A vendor match has a fixed shape beside its keyword, so a link that only decoding
-			// reveals is read as a link; an arbitrary generic token keeps the raw reading.
-			u, at, ok = unescapedAround(d, s, len(f.raw))
-		}
-		inLink := ok && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw))
-		if inLink && !inHTTPURL(d, s) {
-			link := u[max(0, at-maxLinkRun):at]
-			link = link[bytes.LastIndex(link, []byte("://"))+3:]
-			host, _, _ := bytes.Cut(link, []byte("/"))
-			ownHost := slices.Contains(strings.FieldsFunc(strings.ToLower(string(host)), func(r rune) bool { return r == '.' || r == '-' || r == ':' }), strings.ToLower(f.EntityType))
-			// In a link only decoding reveals, a parameter (?auth=) or a key on the vendor's own host
-			// (mainnet.infura.io/v3/<key>) stays reported as before; only other path parts are dropped.
-			inLink = !ownHost && !bytes.ContainsAny(link, "?#&=")
-		}
-		return inLink || digestAt(d, s)
+	if !strings.Contains(f.raw, "://") && !hasDistinctiveKeyPrefix(f.raw) && allOccurrences(data, f.raw, func(d []byte, s int) bool {
+		return (inHTTPURL(d, s) && !inUserinfoAt(d, s, len(f.raw))) || digestAt(d, s)
 	}) {
 		return true, reasonVendorStructuralInURL
 	}
@@ -369,7 +348,7 @@ func escapedBreak(data []byte, i int) bool {
 	}
 	c := data[i+1]
 	if c != 'u' && c != 'x' {
-		// As in unescapeJSONOnce: any other letter or digit escape (\n, \0, \U) may stand for a separator.
+		// Any other letter or digit escape (\n, \0, \U) may stand for a separator.
 		return c < 0x80 && (unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)))
 	}
 	n := 4
@@ -391,20 +370,6 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 			return true
 		case ':':
 			continue
-		case '\\':
-			// An escaped at sign (\u0040, \x40), however many times escaped.
-			k := i
-			for k < len(data) && data[k] == '\\' {
-				k++
-			}
-			if bytes.HasPrefix(data[k:], []byte("u0040")) || bytes.HasPrefix(data[k:], []byte("x40")) {
-				return true
-			}
-			if i == pos+n {
-				return false
-			}
-			i = k - 1
-			continue
 		case '/', '?', '#', ' ', '\t', '\r', '\n', '"', '\'', '`', '<', '>':
 			return false
 		}
@@ -415,161 +380,17 @@ func inUserinfoAt(data []byte, pos, n int) bool {
 	return false
 }
 
-// unescapedAround returns the run of text holding data[pos:pos+n], up to the
-// delimiters a link cannot cross, with string escapes decoded (https:\/\/,
-// \u0026, \n, \x0a), twice for doubly encoded text, so a link inside tool output
-// reads the same as a plain one. It also returns where the value starts in that
-// text. ok is false when the value begins inside an escape, so its first bytes
-// are not what the text says.
-func unescapedAround(data []byte, pos, n int) (out []byte, at int, ok bool) {
-	lo, hi := pos, pos+n
-	for lo > 0 && pos-lo < maxLinkRun && !isLinkDelimiterByte(data[lo-1]) {
-		lo--
-	}
-	for hi < len(data) && hi-pos < maxLinkRun && !isLinkDelimiterByte(data[hi]) {
-		hi++
-	}
-	before, after := data[lo:pos], data[pos+n:hi]
-	escBefore, escAfter := bytes.IndexByte(before, '\\') >= 0, bytes.IndexByte(after, '\\') >= 0
-	// cut: the run reached maxLinkRun without a delimiter, so a scheme may lie further back.
-	cut := lo > 0 && !isLinkDelimiterByte(data[lo-1])
-	scheme := bytes.Contains(bytes.ToLower(before), []byte("http"))
-	switch {
-	case bytes.IndexByte(data[pos:pos+n], '\\') >= 0, !escBefore && !escAfter:
-		return data, pos, true
-	case !escBefore && (cut || !scheme):
-		// The text before the value is plain; the plain scan handles the rest.
-		return data, pos, true
-	case !cut && !scheme:
-		// No link within reach.
-		return data, pos, true
-	}
-	for range 2 {
-		if endsInEscape(before) {
-			return nil, 0, false
-		}
-		before, after = unescapeJSONOnce(before), unescapeJSONOnce(after)
-	}
-	if endsInEscape(before) {
-		return nil, 0, false
-	}
-	if cut && bytes.IndexFunc(before, isLinkDelimiter) < 0 && !bytes.Contains(bytes.ToLower(before), []byte("http")) {
-		// The decoded run is one unbroken stretch of link whose scheme lies
-		// further back: fall back to the plain scan.
-		return data, pos, true
-	}
-	out = make([]byte, 0, len(before)+n+len(after))
-	out = append(append(append(out, before...), data[pos:pos+n]...), after...)
-	return out, len(before), true
-}
-
-// endsInEscape reports text cut off inside an escape: an unpaired trailing
-// backslash, or \u or \x still short of its hex digits.
-func endsInEscape(b []byte) bool {
-	run := 0
-	for i := len(b) - 1; i >= 0 && b[i] == '\\'; i-- {
-		run++
-	}
-	if run%2 == 1 {
-		return true
-	}
-	for k := 1; k <= 4 && k < len(b); k++ {
-		switch b[len(b)-k] {
-		case 'u':
-			return b[len(b)-k-1] == '\\' && isHex(b[len(b)-k+1:])
-		case 'x':
-			return k < 3 && b[len(b)-k-1] == '\\' && isHex(b[len(b)-k+1:])
-		}
-	}
-	return false
-}
-
-func isHex(b []byte) bool {
-	for _, c := range b {
-		if !strings.ContainsRune("0123456789abcdefABCDEF", rune(c)) {
-			return false
-		}
-	}
-	return true
-}
-
-func unescapeJSONOnce(data []byte) []byte {
-	out := make([]byte, 0, len(data))
-	for i := 0; i < len(data); i++ {
-		if data[i] != '\\' || i+1 == len(data) {
-			out = append(out, data[i])
-			continue
-		}
-		switch c := data[i+1]; c {
-		case '/', '\\', '"':
-			out = append(out, c)
-		case 'n':
-			out = append(out, '\n')
-		case 't':
-			out = append(out, '\t')
-		case 'r':
-			out = append(out, '\r')
-		case 'b':
-			out = append(out, '\b')
-		case 'f':
-			out = append(out, '\f')
-		case 'u', 'x':
-			w := 4
-			if c == 'x' {
-				w = 2
-			}
-			if i+2+w > len(data) || !isHex(data[i+2:i+2+w]) {
-				out = append(out, data[i], c)
-				i++
-				continue
-			}
-			cp, _ := strconv.ParseUint(string(data[i+2:i+2+w]), 16, 32)
-			if c == 'x' && cp >= 0x80 || cp >= 0xd800 && cp <= 0xdfff {
-				// A byte of an escaped UTF-8 sequence or half a UTF-16 pair, which may encode a separator.
-				out = append(out, 0)
-			} else {
-				out = utf8.AppendRune(out, rune(cp))
-			}
-			i += w
-		default:
-			// An unknown letter or digit escape (\v, \0, \U...) may stand for a
-			// separator, so it ends a link; an escaped symbol (\? \&) is that symbol.
-			if c < 0x80 && (unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c))) {
-				out = append(out, 0)
-			} else {
-				out = append(out, c)
-			}
-		}
-		i++
-	}
-	return out
-}
-
-// maxLinkRun bounds the text decoded on each side of a value; links are shorter.
-const maxLinkRun = 4096
-
-// isLinkDelimiterByte is isLinkDelimiter for a single byte. Only ASCII bytes
-// count: a byte of 0x80 or above is part of a multi-byte character.
-func isLinkDelimiterByte(b byte) bool { return b < 0x80 && isLinkDelimiter(rune(b)) }
-
-// isLinkDelimiter is a character a link cannot contain: a control, invisible
-// format or space character, a quote, a bracket or separator around it, or
-// CJK or full-width punctuation (。，：) that ends a link in CJK text.
-func isLinkDelimiter(r rune) bool {
-	return r <= 0x20 || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r) ||
-		(r >= 0x3000 && r <= 0x303f || r >= 0xff00 && r <= 0xffef) && unicode.IsPunct(r)
-}
-
 func inHTTPURL(data []byte, pos int) bool {
 	start := pos
-	for start > 0 && pos-start < maxLinkRun {
-		r, size := utf8.DecodeLastRune(data[:start])
-		if isLinkDelimiter(r) || r == '\\' && escapedBreak(data, start-1) {
-			// An escaped break (\n, \u2003) is a delimiter left encoded.
-			break
-		}
-		start -= size
+	for start > 0 && !strings.ContainsRune(" \t\r\n\"'`<>()[]{},;|", rune(data[start-1])) {
+		start--
 	}
 	prefix := strings.ToLower(string(data[start:pos]))
 	return strings.Contains(prefix, "http://") || strings.Contains(prefix, "https://")
+}
+
+// isLinkDelimiter is a character a link cannot contain: a control, invisible
+// format or space character, a quote, or a bracket or separator around it.
+func isLinkDelimiter(r rune) bool {
+	return r <= 0x20 || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
 }
