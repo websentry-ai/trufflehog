@@ -85,14 +85,6 @@ var embeddedVendors = map[string]bool{
 	"Box":                 true,
 }
 
-func isCuratedVendor(entity string) bool {
-	if embeddedVendors[entity] {
-		return true
-	}
-	_, ok := vendorStructuralRules[entity]
-	return ok
-}
-
 // "_" and "-" are word characters to \b, so box_token= hides "token" from the
 // context pattern. Split them before matching.
 func labelSeparatorsToSpace(s string) string {
@@ -284,11 +276,9 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return true
 		}
 		// Elsewhere only as part of a longer name (unusedHosts); standing alone, after an escape
-		// (\nfake, \x3dfake, \075fake, \u003dfake, %3Dfake), a short flag (-pfake) or a shell fallback (:-fake), it may be another password.
+		// (\nfake, \u003dfake, %3Dfake), a short flag (-pfake) or a shell fallback (:-fake), it may be another password.
 		standsAfter := s < 1 || !isIdentByte(d[s-1]) || d[s-1] == '-' && (s < 2 || !isIdentByte(d[s-2])) ||
-			s >= 2 && (escapedBreak(d, s-2) || d[s-2] == '-' && unicode.IsLetter(rune(d[s-1]))) ||
-			s >= 3 && d[s-3] == '%' || s >= 4 && d[s-4] == '\\' || s >= 6 && string(d[s-6:s-4]) == `\u` ||
-			s >= 10 && string(d[s-10:s-8]) == `\U`
+			s >= 2 && (escapedBreak(d, s-2) || d[s-2] == '-' && unicode.IsLetter(rune(d[s-1]))) || afterEncodedByte(d, s)
 		return !standsAfter || e < len(d) && isIdentByte(d[e])
 	}) {
 		return false
@@ -362,6 +352,16 @@ func dummyCandidate(raw string) (string, bool) {
 		}
 	}
 	return pw, classify.IsUnusedPassword(pw)
+}
+
+// afterEncodedByte reports text just before pos that encodes a byte: hex digits after %, = or \
+// (%3D, %253D, =3D, \075) or after \x, \u or \U.
+func afterEncodedByte(data []byte, pos int) bool {
+	k := pos
+	for k > 0 && pos-k < 8 && strings.IndexByte("0123456789abcdefABCDEF", data[k-1]) >= 0 {
+		k--
+	}
+	return k < pos && k > 0 && (strings.IndexByte("%=\\", data[k-1]) >= 0 || k > 1 && data[k-2] == '\\' && strings.IndexByte("xuU", data[k-1]) >= 0)
 }
 
 // escapedBreak reports an escape at i that encodes a line break, space or other link delimiter (\n, \u2003, \x0a),
