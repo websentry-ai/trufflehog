@@ -530,8 +530,9 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	// A dummy login depends only on its password, so distinct URLs sharing one are checked once.
 	dummies := map[string]bool{}
 	for _, f := range in {
+		// Every finding a vendor rule can drop is counted, so each suppression has a denominator.
 		_, dummy := dummyCandidate(f.raw)
-		if s.vendorMode != suppressionOff && (dummy || !isGenericDetectorName(f.EntityType) && isCuratedVendor(f.EntityType)) {
+		if s.vendorMode != suppressionOff && (dummy || !isGenericDetectorName(f.EntityType) && (isCuratedVendor(f.EntityType) || classify.IsFilePath(f.raw))) {
 			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
 		}
 		key := [2]string{f.EntityType, f.raw}

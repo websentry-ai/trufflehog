@@ -174,3 +174,15 @@ func TestDummyLoginIsCountedAsEvaluated(t *testing.T) {
 	require.Empty(t, s.scan(context.Background(), []byte("REDIS_URL=redis://admin:fake@cache.acme.io:6379/0\n"), 0))
 	require.Equal(t, 1.0, testutil.ToFloat64(evaluated)-before)
 }
+
+// A word-only path dropped for a detector outside the curated set is counted as evaluated too.
+func TestFilePathIsCountedAsEvaluated(t *testing.T) {
+	s := prodScanner(t)
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues("Borgbase", s.vendorMode.String())
+	suppressed := findingsSuppressedTotal.WithLabelValues(reasonVendorStructuralCode, "Borgbase", s.vendorMode.String())
+	before, beforeSuppressed := testutil.ToFloat64(evaluated), testutil.ToFloat64(suppressed)
+	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app" // the 148-152 characters Borgbase reads
+	s.scan(context.Background(), []byte("/srv/borgbase"+path+"\n"), 0)
+	require.Equal(t, testutil.ToFloat64(suppressed)-beforeSuppressed, testutil.ToFloat64(evaluated)-before)
+	require.Equal(t, 1.0, testutil.ToFloat64(suppressed)-beforeSuppressed, "the path is dropped")
+}
