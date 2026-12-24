@@ -68,6 +68,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DATABASE_URL=postgresql://app:unused@/app",
 		"REDIS_URL=redis://app:fake@localhost<%= ENV['DB_SUFFIX'] %>:6379/0",
 		`url = "redis://admin:fake@localhost" + ".acme.io:6379/0"`,
+		`url = "redis://admin:fake@localhost" ".acme.io:6379/0"`,
+		`DB_URL="postgresql://app:fake@localhost"$DB_DOMAIN`,
+		"DB_URL=\"postgresql://app:fake@localhost\" \\\n  \".acme.io/app\"",
 		"DATABASE_URL=postgresql://app:unused@localhost${SUFFIX}/app",
 	} {
 		require.NotEmpty(t, scanTypes(s, text), text)
