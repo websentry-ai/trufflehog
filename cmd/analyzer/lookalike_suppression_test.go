@@ -85,6 +85,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		`{"output":"url = ('redis://app:fake@localhost'  # dev\n       '.acme.io:6379/0')"}`,
 		"url = (\"redis://app:fake@localhost\"\n       f\".acme.io:6379/0\")",
 		`psycopg2.connect("postgresql://app:fake@localhost/app", host="db.acme.io")`,
+		`psycopg2.connect("postgresql://app:fake@localhost/app", connect_timeout=5, host="db.acme.io")`,
 		`{"url": "redis://app:fake@localhost", "host": "prod.acme.io"}`,
 		"const char *u = \"redis://app:fake@localhost\"\n    DOMAIN_SUFFIX;",
 		`{"output":"url = (\"redis://app:fake@localhost\"\n       rb\".acme.io:6379/0\")"}`,
@@ -152,7 +153,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		require.False(t, local("fake", "DB=postgresql://"+user+":fake@localhost/app"), user)
 	}
 	// The same word standing on its own elsewhere may be another password.
-	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", "PASSWORD%253Dinvalid", `PASSWORD\075invalid`, "PASSWORD=3Dinvalid", "ldapsearch -winvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `{"admin_password": "invalid"}`, "PASSWORD:\ninvalid", "DB_PW=invalid", `{"pw": "invalid"}`, "redis-cli AUTH invalid", "curl --auth invalid", "sqlplus app/invalid@//db.acme.io:1521/ORCL", "db.acme.io:5432:app:app:invalid", `ALTER USER app IDENTIFIED BY "invalid"`, "CREDS=app:invalid", `{"secretValue": "invalid"}`, "mysql -uapp -p'invalid' -h db.acme.io", `ldapsearch -w"invalid"`, "CREDS=invalid", "masterauth invalid", "DB_PSW=invalid", "mysql -p=invalid", `"password_for_the_reporting_replica": "invalid"`} {
+	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", "PASSWORD%253Dinvalid", `PASSWORD\075invalid`, "PASSWORD=3Dinvalid", "ldapsearch -winvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `{"admin_password": "invalid"}`, "PASSWORD:\ninvalid", "DB_PW=invalid", `{"pw": "invalid"}`, "redis-cli AUTH invalid", "curl --auth invalid", "sqlplus app/invalid@//db.acme.io:1521/ORCL", "db.acme.io:5432:app:app:invalid", `ALTER USER app IDENTIFIED BY "invalid"`, "CREDS=app:invalid", `{"secretValue": "invalid"}`, "mysql -uapp -p'invalid' -h db.acme.io", `ldapsearch -w"invalid"`, "CREDS=invalid", "masterauth invalid", "DB_PSW=invalid", "mysql -p=invalid", `"password_for_the_reporting_replica": "invalid"`, `clientsecret = "invalid"`} {
 		require.False(t, local("invalid", "BROKER=kafka://app:invalid@localhost:9092\n"+other), other)
 	}
 	// A longer name starting with the word, repeated logins and JSON-encoded output are fine.
@@ -168,6 +169,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("fake", `{"urls":["redis://app:fake@localhost/0","redis://app:fake@localhost/1"]}`))
 	require.True(t, local("fake", `{"output":"{\"urls\":[\"redis:\/\/app:fake@localhost\/0\", \"redis:\/\/app:fake@localhost\/1\"]}"}`))
 	require.True(t, local("unused", "DB=postgresql://app:unused@127.0.0.1/unused"))
+	require.True(t, local("unused", "psql 'postgresql://app:unused@localhost/app' -c 'SELECT 1'"))
 	require.True(t, local("unused", "urls: [postgresql://app:unused@localhost/app, postgresql://app:unused@localhost/other]"))
 	require.True(t, local("unused", "engine = create_engine(\"postgresql://app:unused@127.0.0.1:1/none\")\nengine.dispose()"))
 	require.True(t, local("unused", strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40)))
@@ -316,4 +318,10 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 		require.Less(t, time.Since(t0), 2*time.Second)
 		require.Equal(t, strings.HasSuffix(line, "\n"), dummy, "every login on its own line is read")
 	}
+}
+
+// A detector match that starts after the path's leading '/' is still read as the path.
+func TestLookalike_FilePathWithoutLeadingSlash(t *testing.T) {
+	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app"
+	require.Empty(t, prodScanner(t).scan(context.Background(), []byte("borgbase "+path+"\n"), 0))
 }

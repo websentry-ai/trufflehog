@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -164,7 +165,11 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	}
 	// A path made only of words is never a token, whatever detector read it, unless the detector paired
 	// it with a key ID (an AWS secret may contain '/').
-	if _, paired := secretPartsByEntity[f.EntityType]; !paired && classify.IsFilePath(f.raw) && !credentialVetoed(data, f.raw) && !keyLabelled(data, f.raw) {
+	path := f.raw
+	if !strings.HasPrefix(path, "/") && bytes.Contains(data, []byte("/"+path)) {
+		path = "/" + path // a match that starts after the path's leading '/'
+	}
+	if _, paired := secretPartsByEntity[f.EntityType]; !paired && classify.IsFilePath(path) && !credentialVetoed(data, f.raw) && !keyLabelled(data, f.raw) {
 		return true, reasonVendorStructuralCode
 	}
 	rule, ok := vendorStructuralRules[f.EntityType]
@@ -332,6 +337,9 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 	return pw, host == "localhost" || ip != nil && ip.IsLoopback(), true
 }
 
+// hostKeyPat finds a key or keyword argument naming a host (host=, "db_host":, serverName=, addr=).
+var hostKeyPat = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:host|server|addr)\w*["']?\s*[:=]`)
+
 // urlAround returns the URL containing data[at], from its scheme to the first character a URL
 // cannot hold: a space, quote or closing bracket, or an escaped line break or quote. It starts after KEY=,
 // a comma or an opening bracket; a template inside it (localhost{suffix}, localhost<%= x %>) stays in, so the
@@ -365,7 +373,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		skip := func(k int) int { // spaces, line breaks, their JSON escapes, and comments after a space up to the line end or a quote
 			for k < len(data) {
 				if (data[k] == '#' || bytes.HasPrefix(data[k:], []byte("//"))) && data[k-1] <= ' ' {
-					for k < len(data) && data[k] != '\n' && data[k] != '\r' && !quote(k) && !(data[k] == '\\' && k+1 < len(data) && strings.IndexByte("nr\"'", data[k+1]) >= 0) {
+					for k < len(data) && data[k] != '\n' && data[k] != '\r' && !quote(k) && (data[k] != '\\' || k+1 == len(data) || strings.IndexByte("nr\"'", data[k+1]) < 0) {
 						k++
 					}
 					continue
@@ -382,21 +390,24 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 			return k
 		}
 		// a new key, keyword argument or URL, which cannot extend a host: "name":, echo=, "redis://…"; a
-		// host=, "server": or "address": may override it
+		// host=, "server": or "address": later in the same call or object may override it
 		nextItem := func(k int) bool {
+			rest := data[k:min(len(data), k+256)]
+			if i := bytes.IndexAny(rest, ")}"); i >= 0 {
+				rest = rest[:i]
+			}
+			if hostKeyPat.Match(rest) {
+				return false
+			}
 			if escaped && k < len(data) && data[k] == '\\' {
 				k++
-			}
-			hostName := func(name []byte) bool {
-				n := bytes.ToLower(name)
-				return bytes.Contains(n, []byte("host")) || bytes.Contains(n, []byte("server")) || bytes.Contains(n, []byte("addr"))
 			}
 			if !quote(k) {
 				w := k
 				for w < len(data) && isIdentByte(data[w]) {
 					w++
 				}
-				return w > k && w+1 < len(data) && data[w] == '=' && data[w+1] != '=' && !hostName(data[k:w])
+				return w > k && w+1 < len(data) && data[w] == '=' && data[w+1] != '='
 			}
 			end := bytes.IndexByte(data[k+1:], data[k])
 			if end < 0 {
@@ -406,7 +417,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 			c := bytes.IndexByte(item, ':')
 			scheme := c > 0 && len(bytes.TrimLeft(item[:c], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+.-")) == 0 &&
 				(bytes.HasPrefix(item[c+1:], []byte("//")) || bytes.HasPrefix(item[c+1:], []byte(`\/\/`)))
-			return scheme || len(rest) > 0 && rest[0] == ':' && !hostName(item)
+			return scheme || len(rest) > 0 && rest[0] == ':'
 		}
 		k := skip(j + 1)
 		for k < len(data) && strings.IndexByte(")]}", data[k]) >= 0 {
@@ -423,7 +434,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		value := quote(w) || w == len(data) || strings.IndexByte(";),]}\r\n\\", data[w]) >= 0
 		// Only the end of the statement may follow the string: anything else (an operator, another
 		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one or with a value.
-		ends := k == len(data) || data[k] == ';' || escaped && data[k] == '"' || data[k] == ',' && nextItem(skip(k+1)) ||
+		ends := k == len(data) || data[k] == ';' || data[k] == '-' && data[k-1] == ' ' && k+1 < len(data) && isIdentByte(data[k+1]) || escaped && data[k] == '"' || data[k] == ',' && nextItem(skip(k+1)) ||
 			newline && (isIdentByte(data[k]) && !value || strings.IndexByte("<{[*", data[k]) >= 0)
 		joined = joined || !ends
 	}
