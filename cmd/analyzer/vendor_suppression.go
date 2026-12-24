@@ -342,8 +342,9 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 	for lo > 0 && !stop(lo-1, "=,(<[") {
 		lo--
 	}
-	for hi < len(data) && !stop(hi, "") && (data[hi] != ']' || bytes.IndexByte(data[lo:hi], '[') >= 0) { // ] ends it unless it closes an IPv6 host
-		hi++
+	// ] ends it unless it closes an IPv6 host.
+	for host6 := bytes.IndexByte(data[lo:hi], '[') >= 0; hi < len(data) && !stop(hi, "") && (data[hi] != ']' || host6); hi++ {
+		host6 = host6 || data[hi] == '['
 	}
 	if hi+1 < len(data) && data[hi] == ')' && (isIdentByte(data[hi+1]) || strings.IndexByte("/?;&#%=", data[hi+1]) >= 0) {
 		joined = true // the bracket is part of the URL (/app)blue?x=), which runs on
