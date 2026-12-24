@@ -343,8 +343,8 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		lo--
 	}
 	// ] ends it unless it closes an IPv6 host.
-	for host6 := bytes.IndexByte(data[lo:hi], '[') >= 0; hi < len(data) && !stop(hi, "") && (data[hi] != ']' || host6); hi++ {
-		host6 = host6 || data[hi] == '['
+	for host6 := false; hi < len(data) && !stop(hi, "") && (data[hi] != ']' || host6); hi++ {
+		host6 = data[hi] == '[' || host6 && data[hi] != ']'
 	}
 	if hi+1 < len(data) && data[hi] == ')' && (isIdentByte(data[hi+1]) || strings.IndexByte("/?;&#%=", data[hi+1]) >= 0) {
 		joined = true // the bracket is part of the URL (/app)blue?x=), which runs on
@@ -368,6 +368,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		// variable, a line continuation, or a name glued to the quote.
 		joined = joined || k < len(data) && (strings.IndexByte("+.|&~$", data[k]) >= 0 ||
 			!escaped && (quote(k) || isLetter(k) && (quote(k+1) || isLetter(k+1) && quote(k+2))) || // "x" f"y"
+			escaped && k > j && data[k] == '\\' && quote(k+1) || // \"x\" \"y\" inside a JSON string
 			data[k] == '\\' && k+1 < len(data) && strings.IndexByte("\r\n", data[k+1]) >= 0 ||
 			k == j && isIdentByte(data[k]))
 	}
