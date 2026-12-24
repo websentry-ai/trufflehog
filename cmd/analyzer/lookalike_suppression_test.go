@@ -67,6 +67,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		`url = f"redis://app:fake@localhost{host_suffix}:6379/0"`,
 		"DATABASE_URL=postgresql://app:unused@/app",
 		"REDIS_URL=redis://app:fake@localhost<%= ENV['DB_SUFFIX'] %>:6379/0",
+		`url = "redis://admin:fake@localhost" + ".acme.io:6379/0"`,
 		"DATABASE_URL=postgresql://app:unused@localhost${SUFFIX}/app",
 	} {
 		require.NotEmpty(t, scanTypes(s, text), text)
@@ -112,7 +113,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)), jdbc)
 	}
 	// Web links keep their findings: their path can carry a token.
-	for _, hook := range []string{"git+https://deploy:fake@localhost/abcdefghij12", "http+unix://deploy:fake@localhost/abcdefghij", "https://deploy:fake@localhost/abcdefghij12", "wss://deploy:fake@127.0.0.1/abcdefgh12", `https:\/\/deploy:fake@localhost\/abcdefghij12`} {
+	for _, hook := range []string{`x\nhttps://deploy:fake@localhost/abcdefghij12`, "git+https://deploy:fake@localhost/abcdefghij12", "http+unix://deploy:fake@localhost/abcdefghij", "https://deploy:fake@localhost/abcdefghij12", "wss://deploy:fake@127.0.0.1/abcdefgh12", `https:\/\/deploy:fake@localhost\/abcdefghij12`} {
 		require.False(t, local("fake", "HOOK="+hook), hook)
 	}
 	// A token in the username is kept whatever the password says.
