@@ -121,6 +121,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		`DB="postgresql://app:fake@127.0.0.1/app]?sslmode=require&password=` + pw + `"`,
 		`DB="postgresql://app:fake@127.0.0.1/db)~archive?host=db.acme.io&password=` + pw + `"`,
 		`DB="postgresql://app:fake@127.0.0.1/db)+x?host=db.acme.io&password=` + pw + `"`,
+		`DB_URL="postgresql://app:fake@127.0.0.1/app"//archive?host=db.acme.io&password=` + pw,
 		"DB=postgresql://app:fake@127.0.0.1/app%3Fpassword%3D" + pw,
 		"DB=postgresql://app:fake@" + pw + "@127.0.0.1/app",
 		"DB=postgresql://app:fake@[::1]:5432/app?password=" + pw,
@@ -164,6 +165,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("fake", `{"urls":["redis://app:fake@localhost/0","redis://app:fake@localhost/1"]}`))
 	require.True(t, local("fake", `{"output":"{\"urls\":[\"redis:\/\/app:fake@localhost\/0\", \"redis:\/\/app:fake@localhost\/1\"]}"}`))
 	require.True(t, local("unused", "DB=postgresql://app:unused@127.0.0.1/unused"))
+	require.True(t, local("unused", "urls: [postgresql://app:unused@localhost/app, postgresql://app:unused@localhost/other]"))
 	require.True(t, local("unused", "engine = create_engine(\"postgresql://app:unused@127.0.0.1:1/none\")\nengine.dispose()"))
 	require.True(t, local("unused", strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40)))
 	require.True(t, local("unused", `{"output":"DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\""}`))
@@ -304,8 +306,11 @@ func TestIsPlainUsername(t *testing.T) {
 
 // Comments after many quoted logins on one line are read once each, so the check stays linear.
 func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
-	text := []byte(strings.Repeat(`"postgresql://app:fake@127.0.0.1"#`, 30_000))
-	t0 := time.Now()
-	dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, text)
-	require.Less(t, time.Since(t0), 2*time.Second)
+	for _, line := range []string{`"postgresql://app:fake@127.0.0.1" #`, "u = \"postgresql://app:fake@127.0.0.1\" # local\n"} {
+		text := []byte(strings.Repeat(line, 30_000))
+		t0 := time.Now()
+		dummy := dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, text)
+		require.Less(t, time.Since(t0), 2*time.Second)
+		require.Equal(t, strings.HasSuffix(line, "\n"), dummy, "every login on its own line is read")
+	}
 }

@@ -362,9 +362,9 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 	quote := func(i int) bool { return i < len(data) && strings.IndexByte("\"'`", data[i]) >= 0 }
 	if quote(j) {
 		newline := false
-		skip := func(k int) int { // spaces, line breaks, their JSON escapes, and comments up to the line end or a quote
+		skip := func(k int) int { // spaces, line breaks, their JSON escapes, and comments after a space up to the line end or a quote
 			for k < len(data) {
-				if data[k] == '#' || bytes.HasPrefix(data[k:], []byte("//")) {
+				if (data[k] == '#' || bytes.HasPrefix(data[k:], []byte("//"))) && data[k-1] <= ' ' {
 					for k < len(data) && data[k] != '\n' && data[k] != '\r' && !quote(k) && !(data[k] == '\\' && k+1 < len(data) && strings.IndexByte("nr\"'", data[k+1]) >= 0) {
 						k++
 					}
@@ -417,7 +417,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 			newline && (isIdentByte(data[k]) && !prefixed || strings.IndexByte("<{[*", data[k]) >= 0)
 		joined = joined || !ends
 	}
-	return strings.TrimSuffix(string(data[lo:hi]), ";"), joined // a shell statement's ;
+	return strings.TrimRight(string(data[lo:hi]), ";,"), joined // a shell statement's ; or a flow list's ,
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.
