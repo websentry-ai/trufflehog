@@ -290,7 +290,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		} else if s > 0 && (isIdentByte(data[s-1]) || strings.IndexByte(":/=", data[s-1]) >= 0) && (e == len(data) || !isIdentByte(data[e])) ||
 			e < len(data) && data[e] == '@' {
 			return false // glued after other text, an assignment or into a login (-pfake, X=fake, app:fake, app/fake@db), it may be another password
-		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[max(0, s-credentialContextWindow):s])) {
+		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[max(0, s-2*credentialContextWindow):s])) {
 			return false // a word after a password label or flag (PASSWORD=fake, -p fake) may be another password
 		}
 	}
