@@ -82,6 +82,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"url = (\"redis://app:fake@localhost\"  # dev\n       \".acme.io:6379/0\")",
 		"url = (\"redis://app:fake@localhost\"  // dev\n       + \".acme.io:6379/0\")",
 		`{"output":"url = ('redis://app:fake@localhost'  # dev\n       '.acme.io:6379/0')"}`,
+		"url = (\"redis://app:fake@localhost\"\n       f\".acme.io:6379/0\")",
+		`{"output":"url = (\"redis://app:fake@localhost\"\n       rb\".acme.io:6379/0\")"}`,
 		"hosts = ('redis://app:fake@localhost',\n         '.acme.io')",
 		`{"output":"url = \"redis://admin:fake@localhost\" \".acme.io:6379/0\""}`,
 		"url = (\"postgresql://app:fake@localhost\"\n       \".acme.io/app\")",

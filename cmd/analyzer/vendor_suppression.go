@@ -397,10 +397,15 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		for k < len(data) && strings.IndexByte(")]}", data[k]) >= 0 {
 			k = skip(k + 1)
 		}
+		w := k
+		for w < len(data) && isIdentByte(data[w]) {
+			w++
+		}
+		prefixed := quote(w) || escaped && w+1 < len(data) && data[w] == '\\' && quote(w+1) // f".acme.io"
 		// Only the end of the statement may follow the string: anything else (an operator, another
-		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one.
+		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one or another literal.
 		ends := k == len(data) || data[k] == ';' || escaped && data[k] == '"' || data[k] == ',' && keyAt(skip(k+1)) ||
-			newline && (isIdentByte(data[k]) || strings.IndexByte("<{[*", data[k]) >= 0)
+			newline && (isIdentByte(data[k]) && !prefixed || strings.IndexByte("<{[*", data[k]) >= 0)
 		joined = joined || !ends
 	}
 	return string(data[lo:hi]), joined
