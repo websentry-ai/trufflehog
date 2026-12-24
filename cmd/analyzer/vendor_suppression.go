@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"net"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -319,7 +318,7 @@ func dummyCandidate(raw string) (string, bool) {
 // parseLogin reads a non-web connection string with a plain username, no path or a plain database
 // name, and no parameters where a real password could hide; local reports a host on this machine.
 func parseLogin(raw string) (pw string, local, ok bool) {
-	raw = strings.ReplaceAll(raw, `\/`, "/")
+	raw = strings.TrimRight(strings.ReplaceAll(raw, `\/`, "/"), ";,") // a shell statement's ; or a flow list's ,
 	if len(raw) > 5 && strings.EqualFold(raw[:5], "jdbc:") {
 		raw = raw[5:]
 	}
@@ -337,9 +336,6 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 	ip := net.ParseIP(host)
 	return pw, host == "localhost" || ip != nil && ip.IsLoopback(), true
 }
-
-// hostKeyPat finds a key or keyword argument naming a host (host=, "db_host":, serverName=, addr=).
-var hostKeyPat = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:host|server|addr)\w*["']?\s*[:=]`)
 
 // urlAround returns the URL containing data[at], from its scheme to the first character a URL
 // cannot hold: a space, quote or closing bracket, or an escaped line break or quote. It starts after KEY=,
@@ -399,7 +395,11 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 				for w < len(data) && isIdentByte(data[w]) {
 					w++
 				}
-				return w > k && w+1 < len(data) && data[w] == '=' && data[w+1] != '='
+				n := w
+				for w < len(data) && data[w] == ' ' {
+					w++
+				}
+				return n > k && w+1 < len(data) && data[w] == '=' && data[w+1] != '='
 			}
 			end := bytes.IndexByte(data[k+1:], data[k])
 			if end < 0 {
@@ -441,7 +441,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 			newline && (isIdentByte(data[k]) && !value || strings.IndexByte("<{[*", data[k]) >= 0)
 		joined = joined || !ends
 	}
-	return strings.TrimRight(string(data[lo:hi]), ";,"), joined || hostKeyNear(data, lo, hi) // a shell statement's ; or a flow list's ,
+	return string(data[lo:hi]), joined || hostKeyNear(data, lo, hi)
 }
 
 // assignedName is the name a string starting at data[lo] is assigned to (url = "…", u := "…"), or "".
@@ -508,7 +508,7 @@ func hostKeyNear(data []byte, lo, hi int) bool {
 		}
 		return b
 	}
-	return hostKeyPat.Match(inner(before, "([{", ")]}", -1)) || hostKeyPat.Match(inner(after, ")]}", "([{", 1))
+	return classify.IsHostKey(string(inner(before, "([{", ")]}", -1))) || classify.IsHostKey(string(inner(after, ")]}", "([{", 1)))
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.

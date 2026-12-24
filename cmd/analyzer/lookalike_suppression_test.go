@@ -49,6 +49,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"jdbc ipv6":        "JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none",
 		"same username":    "DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none",
 		"escaped jdbc":     `{"output":"JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app"}`,
+		"shell jdbc":       "export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;",
 	}
 	cfg := defaultScannerConfig()
 	cfg.mode, cfg.vendorMode = suppressionEnforce, suppressionEnforce
@@ -173,6 +174,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("fake", "# this db is fake on purpose\nDB=postgresql://app:fake@127.0.0.1/app"))
 	require.True(t, local("unused", "export DATABASE_URL=postgresql://app:unused@localhost/none;"))
 	require.True(t, local("unused", `create_engine("postgresql://app:unused@127.0.0.1:1/none", echo=True)`))
+	require.True(t, local("unused", `create_engine("postgresql://app:unused@127.0.0.1:1/none", echo = True)`))
 	require.True(t, local("fake", `{"urls":["redis://app:fake@localhost/0","redis://app:fake@localhost/1"]}`))
 	require.True(t, local("fake", `{"output":"{\"urls\":[\"redis:\/\/app:fake@localhost\/0\", \"redis:\/\/app:fake@localhost\/1\"]}"}`))
 	require.True(t, local("unused", "DB=postgresql://app:unused@127.0.0.1/unused"))

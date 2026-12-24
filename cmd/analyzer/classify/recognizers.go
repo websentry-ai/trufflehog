@@ -507,6 +507,14 @@ func IsKeyLabel(before string) bool {
 	return keyLabelPat.MatchString(before)
 }
 
+// hostKeyPat finds a key or keyword argument naming a host (host=, "db_host":, serverName=, addr=).
+var hostKeyPat = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:host|server|addr)\w*["']?\s*[:=]`)
+
+// IsHostKey reports text holding a key or keyword argument that names a host.
+func IsHostKey(text string) bool {
+	return hostKeyPat.MatchString(text)
+}
+
 // passwordHintPat finds a password label or flag (pass, pwd, DB_PW, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
 var passwordHintPat = regexp.MustCompile(`(?i)pass|pwd|identified\s+by|(?:^|[^a-z])(?:pw|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)
 
