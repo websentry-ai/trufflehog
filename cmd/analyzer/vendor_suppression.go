@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -137,8 +138,8 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 			host, _, _ := bytes.Cut(link, []byte("/"))
 			// A link to the vendor's own host carries its key (mainnet.infura.io/v3/<key>). In a link only
 			// decoding reveals, a parameter (?auth=, #access_token=) stays reported as before; only path parts are dropped.
-			inLink = !bytes.Contains(bytes.ToLower(host), []byte(strings.ToLower(f.EntityType))) &&
-				(inHTTPURL(d, s) || !bytes.ContainsAny(link, "?#&="))
+			ownHost := slices.Contains(strings.FieldsFunc(strings.ToLower(string(host)), func(r rune) bool { return r == '.' || r == '-' || r == ':' }), strings.ToLower(f.EntityType))
+			inLink = !ownHost && (inHTTPURL(d, s) || !bytes.ContainsAny(link, "?#&="))
 		}
 		return inLink || digestAt(d, s)
 	}) {

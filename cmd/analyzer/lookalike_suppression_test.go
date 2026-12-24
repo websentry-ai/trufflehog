@@ -122,6 +122,8 @@ func TestLookalike_KeyInVendorLinkIsKept(t *testing.T) {
 	} {
 		require.Contains(t, scanTypes(s, c[1]), c[0], c[1])
 	}
+	// Only a whole host label names the vendor: box in sandbox does not.
+	require.Empty(t, scanTypes(s, "GET https://api.sandbox.acme.io/v1/orders/3f9c1a7b2e8d4c6f0a5b9e1d7c3f8a2b"))
 }
 
 func TestLookalike_DummyDatabasePasswords(t *testing.T) {
