@@ -74,6 +74,10 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		`url = "redis://admin:fake@localhost" ".acme.io:6379/0"`,
 		`DB_URL="postgresql://app:fake@localhost"$DB_DOMAIN`,
 		`url = "postgresql://app:fake@localhost" f".{zone}/app"`,
+		`url = "".join(["postgresql://app:fake@localhost", ".acme.io/app"])`,
+		`url = "postgresql://app:fake@localhost" << ".acme.io/app"`,
+		`url = "postgresql://app:fake@localhost" % suffix`,
+		"hosts = ('redis://app:fake@localhost',\n         '.acme.io')",
 		`{"output":"url = \"redis://admin:fake@localhost\" \".acme.io:6379/0\""}`,
 		"url = (\"postgresql://app:fake@localhost\"\n       \".acme.io/app\")",
 		"const u = \"postgresql://app:fake@localhost\"\n  + \".acme.io/app\";",
@@ -138,6 +142,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	}
 	// A longer name starting with the word, repeated logins and JSON-encoded output are fine.
 	require.True(t, local("unused", "# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none"))
+	require.True(t, local("invalid", "error: invalid input\nDB=postgresql://app:invalid@127.0.0.1/app"))
+	require.True(t, local("fake", "# this db is fake on purpose\nDB=postgresql://app:fake@127.0.0.1/app"))
+	require.True(t, local("unused", "engine = create_engine(\"postgresql://app:unused@127.0.0.1:1/none\")\nengine.dispose()"))
 	require.True(t, local("unused", strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40)))
 	require.True(t, local("unused", `{"output":"DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\""}`))
 	require.True(t, local("unused", `{"output":"DATABASE_URL=postgresql:\/\/app:unused@localhost:5432\/app\n# cache\nREDIS_URL=redis:\/\/cache:6379"}`))

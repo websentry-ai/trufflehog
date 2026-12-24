@@ -262,8 +262,10 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 }
 
 // dummyLogin reports a finding whose password is a never-working word (unused, fake, invalid) in a
-// connection string to this machine (app:unused@127.0.0.1/none), which reaches nothing a leak could expose.
-// Every place the password appears must be such a login or the start of a longer name (unusedHosts).
+// connection string to this machine (app:unused@127.0.0.1/none), which reaches nothing a leak could expose
+// (a loopback tunnel to a remote database whose real password is one of these words is the accepted limit).
+// Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
+// follow a password label or flag or be glued to other text.
 func dummyLogin(f analyzeResult, data []byte) bool {
 	pw, ok := dummyCandidate(f.raw)
 	if !ok {
@@ -285,8 +287,10 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			found = true
 		} else if s > 0 && data[s-1] == '/' && bytes.HasPrefix(data[e:], []byte(":"+pw+"@")) {
 			continue // the same word as this login's username (fake:fake@)
-		} else if (s > 0 && isIdentByte(data[s-1])) || e == len(data) || !isIdentByte(data[e]) {
-			return false // standing alone (-pfake, %3Dfake, PASSWORD=fake), it may be another password
+		} else if s > 0 && isIdentByte(data[s-1]) {
+			return false // glued after other text (-pfake, %3Dfake), it may be another password
+		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[max(0, s-credentialContextWindow):s])) {
+			return false // a word after a password label or flag (PASSWORD=fake, -p fake) may be another password
 		}
 	}
 }
@@ -329,8 +333,8 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 // urlAround returns the URL containing data[at], from its scheme to the first character a URL
 // cannot hold: a space, quote or closing bracket, or an escaped line break or quote. It starts after KEY=,
 // a comma or an opening bracket; a template inside it (localhost{suffix}, localhost<%= x %>) stays in, so the
-// host is not local. joined reports a URL that runs on: a string joined after its closing quote (" + x,
-// " ".acme.io", "$DOMAIN) or a closing bracket followed by more URL text.
+// host is not local. joined reports a URL that may run on: a string whose statement does not end after its
+// closing quote (" + x, " ".acme.io", ", ".acme"]) or a closing bracket followed by more URL text.
 func urlAround(data []byte, at int) (login string, joined bool) {
 	stop := func(i int, also string) bool {
 		escape := func(j int) bool {
@@ -354,23 +358,21 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		j++
 	}
 	quote := func(i int) bool { return i < len(data) && strings.IndexByte("\"'`", data[i]) >= 0 }
-	isLetter := func(i int) bool { return i < len(data) && (data[i]|0x20) >= 'a' && (data[i]|0x20) <= 'z' }
 	if quote(j) {
 		j++
-		k := j
+		k, newline := j, false
 		for k < len(data) && (data[k] <= ' ' || data[k] == '\\' && k+1 < len(data) && strings.IndexByte("nrt", data[k+1]) >= 0) {
 			if data[k] == '\\' {
 				k++ // an escaped line break or tab in JSON output
 			}
+			newline = newline || data[k] == '\n' || data[k] == '\r' || data[k-1] == '\\' && data[k] != 't'
 			k++
 		}
-		// The string goes on: an operator, another literal (not the enclosing JSON string's end), a
-		// variable, a line continuation, or a name glued to the quote.
-		joined = joined || k < len(data) && (strings.IndexByte("+.|&~$", data[k]) >= 0 ||
-			!escaped && (quote(k) || isLetter(k) && (quote(k+1) || isLetter(k+1) && quote(k+2))) || // "x" f"y"
-			escaped && k > j && data[k] == '\\' && quote(k+1) || // \"x\" \"y\" inside a JSON string
-			data[k] == '\\' && k+1 < len(data) && strings.IndexByte("\r\n", data[k+1]) >= 0 ||
-			k == j && isIdentByte(data[k]))
+		// Only the end of the statement may follow the string: anything else (an operator, another
+		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one.
+		ends := k == len(data) || strings.IndexByte(";)]}", data[k]) >= 0 || escaped && k == j && data[k] == '"' ||
+			newline && (isIdentByte(data[k]) || strings.IndexByte("#/<{[*", data[k]) >= 0)
+		joined = joined || !ends
 	}
 	return string(data[lo:hi]), joined
 }

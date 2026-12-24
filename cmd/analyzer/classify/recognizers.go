@@ -506,6 +506,14 @@ func IsKeyLabel(before string) bool {
 	return keyLabelPat.MatchString(before)
 }
 
+// passwordHintPat finds a password label or flag (pass, pwd, mysql -p, ldapsearch -w, redis-cli -a).
+var passwordHintPat = regexp.MustCompile(`(?i)pass|pwd|(?:^|\s)--?[pwa](?:\s|$)`)
+
+// IsPasswordHint reports text that may introduce a password: a key label or a password label or flag.
+func IsPasswordHint(before string) bool {
+	return keyLabelPat.MatchString(before) || passwordHintPat.MatchString(before)
+}
+
 var credentialContextPat = regexp.MustCompile("(?i)\\b(?:secret|api[_-]?key|apikey|password|passwd|private[_-]?key|signing|credential|access[_-]?key|auth[_-]?token|bearer|keys?)\\b")
 
 func IsCredentialContext(before string) bool {
