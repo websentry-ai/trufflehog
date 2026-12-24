@@ -181,6 +181,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", "export TOMORROW_KEY=\\\n  tomorrowClientName"},
 		{"TomorrowIO", "tomorrowClientName", "tomorrow_secrets: tomorrowClientName"},
 		{"TomorrowIO", "tomorrowClientName", `TOMORROWKeY="tomorrowClientName"`},
+		{"TomorrowIO", "tomorrowClientName", "tomorrowiokey=tomorrowClientName"},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey = os.getenv("X") or "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey ??= "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey = /* from dashboard */ "tomorrowClientName"`},
