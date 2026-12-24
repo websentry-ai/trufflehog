@@ -189,6 +189,9 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))
 		require.False(t, got, c[2])
 	}
+	// End to end, a labelled 32-character name-shaped key still reaches the judge.
+	require.Contains(t, scanTypes(s, `tomorrowKey = "RecentTomorrowForecastsCardViews"`), "TomorrowIO")
+	require.Contains(t, scanTypes(s, "tomorrowiokey=RecentTomorrowForecastsCardViews"), "TomorrowIO")
 	// A word that merely ends in key is not a key label.
 	got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "tomorrowClientName"}, []byte("tomorrow monkey=tomorrowClientName"))
 	require.True(t, got)
