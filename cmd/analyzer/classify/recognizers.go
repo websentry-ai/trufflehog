@@ -492,9 +492,10 @@ func IsCredentialAssignment(before string) bool {
 // labelled as a real key; a benign "Jira Cloud ID:" tail (ends in id) does not match.
 var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)[\"'`\\] ]*[:=]\\s*[\"'`]?\\s*$")
 
-// keyLabelPat matches a credential label in camel, upper or snake case (tomorrowKey =, setTomorrowToken(,
-// TOMORROWKEY=, MAXMIND_LICENSE=, license:, licensekey=, tomorrowKey string =, getenv("TOMORROW_KEY", ), which the patterns above skip to stay out of monkey=.
-var keyLabelPat = regexp.MustCompile("(?:[A-Za-z0-9](?:Key|License|Token|Secret|Password|Credential|KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL)|(?:[_-]|\\b)(?i:key|license|token|secret|password|credential)|(?i:license|api|secret|access|auth)(?:key|token))(?:\\\\*[\"'`\\]])*\\s*(?:\\s\\w+\\s*=|:\\s*&?[\\w|&<>\\[\\]. '?,\"]+=|:=|:-|[=-]>|\\?\\?|\\|\\||[:=(,>]|\\s)\\s*(?:\\\\*[\"'`])?\\s*$")
+// keyLabelPat matches a credential word in any case, glued or not (tomorrowKey =, tomorrowkey=,
+// setTomorrowToken(, MAXMIND_LICENSE=, license:, tomorrowKey string =, getenv("TOMORROW_KEY", ),
+// before a value, so a name-shaped vendor key under it is kept.
+var keyLabelPat = regexp.MustCompile("(?i:key|license|token|secret|password|credential)(?:\\\\*[\"'`\\]])*\\s*(?:\\s\\w+\\s*=|:\\s*&?[\\w|&<>\\[\\]. '?,\"]+=|:=|:-|[=-]>|\\?\\?|\\|\\||[:=(,>]|\\s)\\s*(?:/\\*.*?\\*/\\s*)*(?:\\\\*[\"'`])?\\s*$")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)

@@ -2,10 +2,10 @@ package main
 
 import (
 	"bytes"
+	"net"
+	"net/url"
 	"slices"
-	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
@@ -260,134 +260,81 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 	return found
 }
 
-// dummyLogin reports a login whose whole password is a never-working word and
-// whose username is plain (app:unused@...), so nothing in it can be a secret.
-// The finding may be the password alone or the whole URL. Every login holding
-// the password must qualify, and one followed by a query or a second '@'
-// (fake@Real9x@host) is kept, since a real secret can sit there.
+// dummyLogin reports a finding whose password is a never-working word (unused, fake, invalid) in a
+// connection string to this machine (app:unused@127.0.0.1/none), which reaches nothing a leak could expose.
+// Every place the password appears must be such a login or the start of a longer name (unusedHosts).
 func dummyLogin(f analyzeResult, data []byte) bool {
 	pw, ok := dummyCandidate(f.raw)
 	if !ok {
 		return false
 	}
-	if !allOccurrences(data, pw, func(d []byte, s int) bool {
-		e := s + len(pw)
-		if s > 0 && d[s-1] == ':' && e < len(d) && d[e] == '@' {
-			return true
-		}
-		// Elsewhere only as part of a longer name (unusedHosts); standing alone, after an escape
-		// (\nfake, \u003dfake, %3Dfake), a short flag (-pfake) or a shell fallback (:-fake), it may be another password.
-		standsAfter := s < 1 || !isIdentByte(d[s-1]) || d[s-1] == '-' && (s < 2 || !isIdentByte(d[s-2])) ||
-			s >= 2 && (escapedBreak(d, s-2) || d[s-2] == '-' && unicode.IsLetter(rune(d[s-1]))) || afterEncodedByte(d, s)
-		return !standsAfter || e < len(d) && isIdentByte(d[e])
-	}) {
-		return false
-	}
-	slot := []byte(":" + pw + "@")
 	found := false
 	for off := 0; ; {
-		i := bytes.Index(data[off:], slot)
+		i := bytes.Index(data[off:], []byte(pw))
 		if i < 0 {
 			return found
 		}
-		end := off + i
-		start := bytes.LastIndexByte(data[:end], '/')
-		if user := data[start+1 : end]; start < 0 || len(user) > 0 && !classify.IsPlainUsername(string(user)) {
-			return false
-		}
-		// The user must follow a scheme's slashes, raw or JSON-escaped (not a query's password=a/b:fake@),
-		// and a web link's path can carry a token, so only non-web connection strings qualify.
-		scheme := strings.ToLower(strings.ReplaceAll(string(data[max(0, start-12):start+1]), `\/`, "/"))
-		if !strings.HasSuffix(scheme, "://") || slices.ContainsFunc([]string{"http://", "https://", "ws://", "wss://"}, func(w string) bool { return strings.HasSuffix(scheme, w) }) {
-			return false
-		}
-		off = end + len(slot)
-		// To the end of the connection string: hosts (a seed list is comma-separated), path, ';' or '?' parameters.
-		j, inPath, inHost6 := off, false, false
-		for ; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>)", data[j]) < 0; j++ {
-			if data[j] == ']' && !inHost6 {
-				break // a Markdown or list bracket ends it; an IPv6 host ([::1]) does not
-			}
-			inHost6 = inHost6 && data[j] != ']' || data[j] == '['
-			inPath = inPath || data[j] == '/'
-			if data[j] == '\\' && j+1 < len(data) && strings.IndexByte("nrt\"'", data[j+1]) >= 0 {
-				break // an escaped line break, tab or quote ends it
-			}
-			if strings.IndexByte("@?;&#%", data[j]) >= 0 || data[j] == ',' && inPath || data[j] == '\\' && (j+1 == len(data) || data[j+1] != '/') {
-				// A parameter or second login, or an escape that may encode one (\u003f, %3F).
+		s, e := off+i, off+i+len(pw)
+		off = e
+		if s > 0 && data[s-1] == ':' && e < len(data) && data[e] == '@' {
+			if p, ok := localLogin(urlAround(data, s-1)); !ok || p != pw {
 				return false
 			}
+			found = true
+		} else if (s > 0 && isIdentByte(data[s-1])) || e == len(data) || !isIdentByte(data[e]) {
+			return false // standing alone (-pfake, %3Dfake, PASSWORD=fake), it may be another password
 		}
-		// A database URL has a host and at most one path part (/app), all name-like; a webhook or
-		// bot URL carries a token in a longer path.
-		host, path, _ := strings.Cut(strings.ReplaceAll(string(data[off:j]), `\/`, "/"), "/")
-		if strings.Contains(strings.TrimSuffix(path, "/"), "/") || path != "" && !classify.IsPlainUsername(strings.TrimSuffix(path, "/")) {
-			return false
-		}
-		numeric := "0123456789"
-		if strings.Contains(host, "[") {
-			numeric += "abcdefABCDEF" // IPv6 hextets
-		}
-		for _, seg := range strings.FieldsFunc(host, func(r rune) bool { return strings.ContainsRune(":.,[]-_", r) }) {
-			if strings.Trim(seg, numeric) != "" && !classify.IsPlainUsername(seg) {
-				return false
-			}
-		}
-		found = true
 	}
 }
 
 // dummyCandidate returns the never-working password a finding holds: the finding itself, or the
-// password of a login URL that ends with its login (a query or parameter in it may set the real one).
+// password of a local login URL.
 func dummyCandidate(raw string) (string, bool) {
 	pw := raw
-	if i := strings.Index(raw, "://"); i >= 0 {
-		// Only a scheme may come first (jdbc:postgresql://); a URL nested in a parameter is not this login.
-		if strings.Trim(strings.ToLower(raw[:i]), "abcdefghijklmnopqrstuvwxyz0123456789+.-:") != "" {
-			return "", false
-		}
-		userinfo, tail, ok := strings.Cut(raw[i+3:], "@")
-		if !ok {
-			return "", false
-		}
-		hosts, path, _ := strings.Cut(strings.ReplaceAll(tail, `\/`, "/"), "/")
-		if _, pw, ok = strings.Cut(userinfo, ":"); !ok || strings.ContainsAny(hosts, "@?;&#%\\") || strings.ContainsAny(path, "@?;&#,%\\") {
+	if strings.Contains(raw, "://") {
+		var ok bool
+		if pw, ok = localLogin(raw); !ok {
 			return "", false
 		}
 	}
 	return pw, classify.IsUnusedPassword(pw)
 }
 
-// afterEncodedByte reports text just before pos that encodes a byte: hex digits after %, = or \
-// (%3D, %253D, =3D, \075) or after \x, \u or \U.
-func afterEncodedByte(data []byte, pos int) bool {
-	k := pos
-	for k > 0 && pos-k < 8 && strings.IndexByte("0123456789abcdefABCDEF", data[k-1]) >= 0 {
-		k--
+// localLogin returns the password of a non-web connection string to this machine with a plain
+// username, at most one path part and no parameters, where a real password could hide.
+func localLogin(raw string) (string, bool) {
+	raw = strings.ReplaceAll(raw, `\/`, "/")
+	if len(raw) > 5 && strings.EqualFold(raw[:5], "jdbc:") {
+		raw = raw[5:]
 	}
-	return k < pos && k > 0 && (strings.IndexByte("%=\\", data[k-1]) >= 0 || k > 1 && data[k-2] == '\\' && strings.IndexByte("xuU", data[k-1]) >= 0)
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil || strings.ContainsAny(raw, "?#;&=,%\\") ||
+		strings.Contains(strings.Trim(u.Path, "/"), "/") || slices.Contains([]string{"http", "https", "ws", "wss"}, strings.ToLower(u.Scheme)) {
+		return "", false
+	}
+	pw, ok := u.User.Password()
+	if name := u.User.Username(); !ok || name != "" && !classify.IsPlainUsername(name) {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	ip := net.ParseIP(host)
+	return pw, host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
-// escapedBreak reports an escape at i that encodes a line break, space or other link delimiter (\n, \u2003, \x0a),
-// or a byte of a UTF-8 sequence or half a UTF-16 pair that may encode one.
-func escapedBreak(data []byte, i int) bool {
-	if i+1 >= len(data) || data[i] != '\\' {
-		return false
+// urlAround returns the URL containing data[at], from its scheme to the first character a URL
+// cannot hold: a space, quote or bracket, or an escaped line break or quote. It starts after KEY= or a comma.
+func urlAround(data []byte, at int) string {
+	stop := func(i int, also string) bool {
+		return data[i] <= ' ' || strings.IndexByte("\"'`<>(){}"+also, data[i]) >= 0 || data[i] == '\\' && i+1 < len(data) && strings.IndexByte("nrt\"'", data[i+1]) >= 0
 	}
-	c := data[i+1]
-	if c != 'u' && c != 'x' {
-		// Any other letter or digit escape (\n, \0, \U) may stand for a separator.
-		return c < 0x80 && (unicode.IsLetter(rune(c)) || unicode.IsDigit(rune(c)))
+	lo, hi := at, at
+	for lo > 0 && !stop(lo-1, "=,") {
+		lo--
 	}
-	n := 4
-	if c == 'x' {
-		n = 2
+	for hi < len(data) && !stop(hi, "") {
+		hi++
 	}
-	if i+2+n > len(data) {
-		return false
-	}
-	v, err := strconv.ParseUint(string(data[i+2:i+2+n]), 16, 32)
-	return err == nil && (isLinkDelimiter(rune(v)) || n == 2 && v >= 0x80 || v >= 0xd800 && v <= 0xdfff)
+	return string(data[lo:hi])
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.
@@ -415,10 +362,4 @@ func inHTTPURL(data []byte, pos int) bool {
 	}
 	prefix := strings.ToLower(string(data[start:pos]))
 	return strings.Contains(prefix, "http://") || strings.Contains(prefix, "https://")
-}
-
-// isLinkDelimiter is a character a link cannot contain: a control, invisible
-// format or space character, a quote, or a bracket or separator around it.
-func isLinkDelimiter(r rune) bool {
-	return r <= 0x20 || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || strings.ContainsRune("\"'`<>()[]{},;|", r) || r >= 0x80 && unicode.IsSpace(r)
 }

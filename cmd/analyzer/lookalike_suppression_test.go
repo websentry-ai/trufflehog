@@ -37,15 +37,12 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"no username":      "DATABASE_URL=postgresql://:unused@127.0.0.1:1/none",
 		"fake password":    "DATABASE_URL=postgresql://admin:fake@127.0.0.1:5432/app",
 		"invalid password": "DATABASE_URL=mysql://svc:invalid@localhost/app",
-		"postgres host":    "DATABASE_URL=postgresql://admin:fake@db.acme.io:5432/app",
-		"mongodb host":     "MONGO=mongodb://app:unused@mongo.acme.io:27017/app",
-		"ftp host":         "FTP=ftp://svc:invalid@files.acme.io/in",
-		"redis host":       "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0",
-		"ipv6 host":        "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
-		"ipv6 hextets":     "DATABASE_URL=postgresql://app:unused@[fd00::1a2b]:5432/none",
-		"compose host":     "DATABASE_URL=postgresql://app:unused@postgres-primary:5432/app",
-		"seed list":        "MONGO=mongodb://app:unused@db1:27017,db2:27017/app",
-		"markdown link":    "see [db](postgresql://app:unused@db.acme.io/app)",
+		"driver scheme":    "DATABASE_URL=postgresql+asyncpg://console:unused@127.0.0.1:5432/app",
+		"jdbc":             "JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app",
+		"mongodb":          "MONGO=mongodb://app:unused@localhost:27017/app",
+		"redis":            "REDIS_URL=redis://admin:fake@127.0.0.1:6379/0",
+		"ipv6 loopback":    "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
+		"markdown link":    "see [db](postgresql://app:unused@localhost/app)",
 	}
 	cfg := defaultScannerConfig()
 	cfg.mode, cfg.vendorMode = suppressionEnforce, suppressionEnforce
@@ -58,93 +55,71 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		})
 	}
 	pw := fakePassword(18, 23)
+	// A login that reaches another machine may be live, whatever its password says.
+	for _, text := range []string{
+		"DATABASE_URL=postgresql://admin:fake@db.acme.io:5432/app",
+		"REDIS_URL=redis://admin:fake@cache.acme.io:6379/0",
+		"MONGO=mongodb://app:unused@db1:27017,db2:27017/app",
+		"DATABASE_URL=postgresql://app:unused@[fd00::1a2b]:5432/none",
+		"DATABASE_URL=postgresql://app:unused@localhost.acme.io/app",
+	} {
+		require.NotEmpty(t, scanTypes(s, text), text)
+	}
 	kept := map[string]string{
 		"real password":            "DATABASE_URL=postgresql://app:" + pw + "@127.0.0.1:5432/app",
-		"word glued to a real one": "DATABASE_URL=postgresql://app:unused" + pw + "@db.acme.io/app",
-		"word beside a real one":   "DATABASE_URL=postgresql://app:invalid-" + pw + "@db.acme.io/app",
+		"word glued to a real one": "DATABASE_URL=postgresql://app:unused" + pw + "@127.0.0.1/app",
+		"word beside a real one":   "DATABASE_URL=postgresql://app:invalid-" + pw + "@127.0.0.1/app",
 	}
 	for name, text := range kept {
 		t.Run(name, func(t *testing.T) {
 			require.NotEmpty(t, entitiesOver(t, s, text, pw))
 		})
 	}
-	// A real password in the query is kept beside a dummy login.
-	require.NotEmpty(t, entitiesOver(t, s, "JDBC=jdbc:mysql://app:fake@db.acme.io:3306/app?user=app&password="+pw, pw))
-	// A real password in a query the detector cut off is kept.
-	require.NotEmpty(t, scanTypes(s, "DATABASE_URL=postgresql://app:fake@db.acme.io:5432/app?sslmode=require&password="+pw))
-	require.NotEmpty(t, scanTypes(s, "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0?password="+pw))
-	require.NotEmpty(t, scanTypes(s, "DB=postgresql://app:fake@db.acme.io/app;password="+pw))
-	require.NotEmpty(t, scanTypes(s, "MONGO=mongodb://app:fake@h1.acme.io,h2.acme.io/app?password="+pw))
-	require.NotEmpty(t, scanTypes(s, "DB=postgresql://app:fake@db.acme.io/app,password="+pw))
-	require.NotEmpty(t, scanTypes(s, `DATABASE_URL=postgresql://app:fake@db.acme.io:5432/app\u003bpassword=`+pw))
-	require.NotEmpty(t, scanTypes(s, `DATABASE_URL=postgresql://app:fake@db.acme.io:5432/caf\xc3\xa9?password=`+pw))
-	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
-		[]byte(`{"output":"DB=postgresql:\/\/app:fake@db.acme.io\\bin?password=`+pw+`"}`)))
-	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
-		[]byte(`{"output":"DB=postgresql:\/\/app:fake@db\/app\n{\"admin_password\": \"fake\"}"}`)))
-	// The same word as a bare password elsewhere is kept.
-	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "invalid"},
-		[]byte("DB=postgresql://app:invalid@db/app\nADMIN_PASSWORD=invalid")))
-	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
-		[]byte("# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none")))
-	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
-		[]byte(`{"output":"DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\""}`)))
-	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
-		[]byte(`{"output":"DB=postgresql:\/\/app:fake@db\/app\nPASSWORD:\nfake"}`)))
-	// A token in the path is not covered by the dummy login.
-	hook := "https://deploy:fake@hooks.acme.io/services/T0AB12CD/B0XY34ZQ/" + fakePassword(24, 41)
-	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)))
-	// A webhook path behind a dummy login is not a database name.
-	for _, hook := range []string{"https://deploy:fake@ci.acme.io/hooks/abcdefgh12", "https://deploy:fake@ci.acme.io/reset/83920174"} {
-		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)), hook)
+	local := func(raw, text string) bool {
+		return dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: raw}, []byte(text))
 	}
-	// However many copies of the same dummy login a dump holds.
-	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
-		[]byte(strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40))))
-	// A web link behind a dummy login may carry a token in a one-part path.
-	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@ci.acme.io/abcdefghij12"))
-	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "fake"}, []byte("WS=wss://deploy:fake@ci.acme.io/abcdefgh12")))
-	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "fake"}, []byte(`{"output":"HOOK=https:\/\/deploy:fake@ci.acme.io\/abcdefghij12"}`)))
-	// A dummy-looking login inside a query value is not a login.
-	jdbc := "jdbc:postgresql://db/app?user=app&password=demo/app:fake@db"
-	require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)))
-	// An IPv6 host does not end the login before its query.
-	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
-		[]byte("DB=postgresql://app:fake@[::1]:5432/app?password="+pw)))
-	// A login nested in another URL's parameter is that parameter's value, not a login.
-	jdbc = "jdbc:aerospike:db:3000/app?user=app&password=redis://app:fake@cache/app"
-	require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)))
-	// A finding that runs on past its login may carry the real password in a query.
-	jdbc = `jdbc:postgresql://app:fake@db/app\name?password=` + pw
-	require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)))
-	// The URI detector reports the URL without its path, so the path is read from the text.
-	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@ci.acme.io/t/"+fakePassword(40, 43)))
-	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
-		[]byte("DB=postgresql://app:fake@db.acme.io/app%3Fpassword%3D"+pw)))
-	for _, hook := range []string{"https://deploy:fake@ci.acme.io/hook/QaTow" + "EzRubIxKevoAbCdEfGh", "https://deploy:fake@ci.acme.io/t/qatowezrubix" + "kevoabcdefgh", "https://deploy:fake@ci.acme.io/t/kqzr-twxm-" + "plnb-vcsd-fghj"} {
-		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: hook}, []byte("HOOK="+hook)), hook)
+	// A parameter, a second '@' or a longer path may hold the real password, so the login is kept.
+	for _, text := range []string{
+		"JDBC=jdbc:mysql://app:fake@localhost:3306/app?user=app&password=" + pw,
+		"DB=postgresql://app:fake@127.0.0.1:5432/app?sslmode=require&password=" + pw,
+		"DB=postgresql://app:fake@127.0.0.1/app;password=" + pw,
+		"DB=postgresql://app:fake@127.0.0.1/app,password=" + pw,
+		"DB=postgresql://app:fake@127.0.0.1/app&password=" + pw,
+		"DB=postgresql://app:fake@127.0.0.1/app#" + pw,
+		"DB=postgresql://app:fake@127.0.0.1/app%3Fpassword%3D" + pw,
+		"DB=postgresql://app:fake@" + pw + "@127.0.0.1/app",
+		"DB=postgresql://app:fake@[::1]:5432/app?password=" + pw,
+		"HOOK=svn://deploy:fake@localhost/hooks/" + pw,
+		`{"output":"DB=postgresql:\/\/app:fake@127.0.0.1:5432\/app\u003fpassword=` + pw + `"}`,
+	} {
+		require.False(t, local("fake", text), text)
 	}
-	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "REDIS_PASS=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\x20invalid`, `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", `PASSWORD:\U00000020invalid`, "ldapsearch -winvalid", "redis-cli -ainvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `PASSWORD\075invalid`, "PASSWORD%253Dinvalid", `PASSWORD\75invalid`, "PASSWORD=3Dinvalid"} {
-		require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "kafka://app:invalid@broker.acme.io:9092"},
-			[]byte("BROKER=kafka://app:invalid@broker.acme.io:9092\n"+other)), other)
+	require.NotEmpty(t, entitiesOver(t, s, "JDBC=jdbc:mysql://app:fake@localhost:3306/app?user=app&password="+pw, pw))
+	// A finding that runs on past its login may carry the real password.
+	for _, jdbc := range []string{`jdbc:postgresql://app:fake@localhost/app\name?password=` + pw, "jdbc:postgresql://app:fake@localhost/app?password=" + pw} {
+		require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)), jdbc)
 	}
-	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
-		[]byte(`DB=postgresql://app:fake@db/app`+"\n"+`{"admin_password": "fake"}`)))
-	// Tool output arrives JSON-encoded: escaped slashes and line breaks.
-	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
-		[]byte(`{"output":"DATABASE_URL=postgresql:\/\/app:unused@localhost:5432\/app\n# cache\nREDIS_URL=redis:\/\/cache:6379"}`)))
-	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
-		[]byte(`{"output":"DATABASE_URL=postgresql:\/\/app:unused@db\/app?password=`+fakePassword(32, 9)+`"}`)))
-	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "unused"},
-		[]byte(`{"output":"DATABASE_URL=postgresql:\/\/app:unused@db\/app\u003fpassword=`+fakePassword(32, 9)+`"}`)))
-	// A password that runs on past an unencoded '@' is kept.
-	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@"+pw+"@ci.acme.io/hook"))
-	// A random letters-only username is kept.
-	require.NotEmpty(t, scanTypes(s, "GIT=ssh://kqzrtwxmplnbvcsdfghj:fake@git.acme.io/repo"))
+	// A login nested in a query value does not clear the outer finding.
+	for _, jdbc := range []string{"jdbc:postgresql://localhost/app?user=app&password=demo/app:fake@localhost", "jdbc:aerospike:db:3000/app?user=app&password=redis://app:fake@localhost/app"} {
+		require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)), jdbc)
+	}
+	// Web links keep their findings: their path can carry a token.
+	for _, hook := range []string{"https://deploy:fake@localhost/abcdefghij12", "wss://deploy:fake@127.0.0.1/abcdefgh12", `https:\/\/deploy:fake@localhost\/abcdefghij12`} {
+		require.False(t, local("fake", "HOOK="+hook), hook)
+	}
 	// A token in the username is kept whatever the password says.
-	require.NotEmpty(t, scanTypes(s, "GIT=ssh://a1b2c3d4e5f6a7b8c9d0e1f2:fake@git.acme.io/repo"))
-	require.NotEmpty(t, scanTypes(s, "GIT=https://"+fakePassword(64, 43)+":invalid@git.acme.io/org/repo.git"))
-	require.Contains(t, scanTypes(s, "GIT=https://"+fakePassword(40, 41)+":unused@git.acme.io/org/repo.git"), "URI")
+	for _, user := range []string{"kqzrtwxmplnbvcsdfghj", "a1b2c3d4e5f6a7b8c9d0e1f2", fakePassword(40, 41)} {
+		require.False(t, local("fake", "DB=postgresql://"+user+":fake@localhost/app"), user)
+	}
+	// The same word standing on its own elsewhere may be another password.
+	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", "PASSWORD%253Dinvalid", `PASSWORD\075invalid`, "PASSWORD=3Dinvalid", "ldapsearch -winvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `{"admin_password": "invalid"}`, "PASSWORD:\ninvalid"} {
+		require.False(t, local("invalid", "BROKER=kafka://app:invalid@localhost:9092\n"+other), other)
+	}
+	// A longer name starting with the word, repeated logins and JSON-encoded output are fine.
+	require.True(t, local("unused", "# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none"))
+	require.True(t, local("unused", strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40)))
+	require.True(t, local("unused", `{"output":"DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\""}`))
+	require.True(t, local("unused", `{"output":"DATABASE_URL=postgresql:\/\/app:unused@localhost:5432\/app\n# cache\nREDIS_URL=redis:\/\/cache:6379"}`))
 }
 
 // Class and field names next to a vendor keyword are not that vendor's key.
@@ -198,6 +173,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind_license: dbipCountryCodes"},
 		{"TomorrowIO", "tomorrowClientName", `{"output":"{\"tomorrowKey\": \"tomorrowClientName\"}"}`},
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind\nLicenseKey dbipCountryCodes"},
+		{"TomorrowIO", "tomorrowClientName", "tomorrowkey=tomorrowClientName"},
+		{"TomorrowIO", "tomorrowClientName", `tomorrowKey = /* from dashboard */ "tomorrowClientName"`},
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))
 		require.False(t, got, c[2])

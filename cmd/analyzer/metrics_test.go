@@ -171,7 +171,7 @@ func TestDummyLoginIsCountedAsEvaluated(t *testing.T) {
 	s := prodScanner(t)
 	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues("Redis", s.vendorMode.String())
 	before := testutil.ToFloat64(evaluated)
-	require.Empty(t, s.scan(context.Background(), []byte("REDIS_URL=redis://admin:fake@cache.acme.io:6379/0\n"), 0))
+	require.Empty(t, s.scan(context.Background(), []byte("REDIS_URL=redis://admin:fake@127.0.0.1:6379/0\n"), 0))
 	require.Equal(t, 1.0, testutil.ToFloat64(evaluated)-before)
 }
 

@@ -519,14 +519,6 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
-	// The verdict depends only on the detector and value, so a value repeated across the
-	// request is judged once.
-	type verdict struct {
-		suppress bool
-		reason   string
-		mode     suppressionMode
-	}
-	verdicts := map[[2]string]verdict{}
 	// A dummy login depends only on its password, so distinct URLs sharing one are checked once.
 	dummies := map[string]bool{}
 	for _, f := range in {
@@ -535,13 +527,7 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 		if s.vendorMode != suppressionOff && (dummy || !isGenericDetectorName(f.EntityType)) {
 			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
 		}
-		key := [2]string{f.EntityType, f.raw}
-		v, ok := verdicts[key]
-		if !ok {
-			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data, dummies)
-			verdicts[key] = v
-		}
-		suppress, reason, mode := v.suppress, v.reason, v.mode
+		suppress, reason, mode := s.decideAny(f, shapes, data, dummies)
 		if !suppress {
 			kept = append(kept, f)
 			continue
