@@ -291,7 +291,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 // password of a local login URL.
 func dummyCandidate(raw string) (string, bool) {
 	pw := raw
-	if strings.Contains(raw, "://") {
+	if strings.Contains(strings.ReplaceAll(raw, `\/`, "/"), "://") {
 		var ok bool
 		if pw, ok = localLogin(raw); !ok {
 			return "", false

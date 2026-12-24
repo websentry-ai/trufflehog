@@ -43,6 +43,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"redis":            "REDIS_URL=redis://admin:fake@127.0.0.1:6379/0",
 		"ipv6 loopback":    "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
 		"markdown link":    "see [db](postgresql://app:unused@localhost/app)",
+		"escaped jdbc":     `{"output":"JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app"}`,
 	}
 	cfg := defaultScannerConfig()
 	cfg.mode, cfg.vendorMode = suppressionEnforce, suppressionEnforce
@@ -175,6 +176,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `{"output":"{\"tomorrowKey\": \"tomorrowClientName\"}"}`},
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind\nLicenseKey dbipCountryCodes"},
 		{"TomorrowIO", "tomorrowClientName", "tomorrowkey=tomorrowClientName"},
+		{"TomorrowIO", "tomorrowClientName", `tomorrowKey ||= "tomorrowClientName"`},
+		{"TomorrowIO", "tomorrowClientName", `tomorrowKey ??= "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey = /* from dashboard */ "tomorrowClientName"`},
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))
