@@ -301,7 +301,7 @@ func dummyCandidate(raw string) (string, bool) {
 }
 
 // localLogin returns the password of a non-web connection string to this machine with a plain
-// username, at most one path part and no parameters, where a real password could hide.
+// username, no path or a plain database name, and no parameters, where a real password could hide.
 func localLogin(raw string) (string, bool) {
 	raw = strings.ReplaceAll(raw, `\/`, "/")
 	if len(raw) > 5 && strings.EqualFold(raw[:5], "jdbc:") {
@@ -309,7 +309,7 @@ func localLogin(raw string) (string, bool) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.User == nil || strings.ContainsAny(raw, "?#;&=,%\\") ||
-		strings.Contains(strings.Trim(u.Path, "/"), "/") || slices.Contains([]string{"http", "https", "ws", "wss"}, strings.ToLower(u.Scheme)) {
+		u.Path != "" && u.Path != "/" && !classify.IsPlainUsername(strings.Trim(u.Path, "/")) || slices.Contains([]string{"http", "https", "ws", "wss"}, strings.ToLower(u.Scheme)) {
 		return "", false
 	}
 	pw, ok := u.User.Password()

@@ -90,6 +90,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DB=postgresql://app:fake@" + pw + "@127.0.0.1/app",
 		"DB=postgresql://app:fake@[::1]:5432/app?password=" + pw,
 		"HOOK=svn://deploy:fake@localhost/hooks/" + pw,
+		"HOOK=svn://deploy:fake@localhost/" + pw,
 		`{"output":"DB=postgresql:\/\/app:fake@127.0.0.1:5432\/app\u003fpassword=` + pw + `"}`,
 	} {
 		require.False(t, local("fake", text), text)
@@ -179,8 +180,11 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))
 		require.False(t, got, c[2])
 	}
+	// A word that merely ends in key is not a key label.
+	got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "tomorrowClientName"}, []byte("tomorrow monkey=tomorrowClientName"))
+	require.True(t, got)
 	// Other rules keep ordinary camelCase names (cacheKey, i18nKey) as names.
-	got, _ := decideVendorSuppression(analyzeResult{EntityType: "Box", raw: "boxFolderListViewStateCacheValue"},
+	got, _ = decideVendorSuppression(analyzeResult{EntityType: "Box", raw: "boxFolderListViewStateCacheValue"},
 		[]byte(`box settings {"cacheKey": "boxFolderListViewStateCacheValue"}`))
 	require.True(t, got)
 	require.False(t, credentialSuffixLabeled([]byte(`{"cacheKey": "eks-use1-dev-gen-a"}`), "eks-use1-dev-gen-a"))
