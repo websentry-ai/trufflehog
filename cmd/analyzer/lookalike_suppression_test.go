@@ -103,6 +103,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A dummy-looking login inside a query value is not a login.
 	jdbc := "jdbc:postgresql://db/app?user=app&password=demo/app:fake@db"
 	require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)))
+	// A finding that runs on past its login may carry the real password in a query.
+	jdbc = `jdbc:postgresql://app:fake@db/app\name?password=` + pw
+	require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)))
 	// The URI detector reports the URL without its path, so the path is read from the text.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@ci.acme.io/t/"+fakePassword(40, 43)))
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},

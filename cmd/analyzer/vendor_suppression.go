@@ -270,8 +270,8 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // the password must qualify, and one followed by a query or a second '@'
 // (fake@Real9x@host) is kept, since a real secret can sit there.
 func dummyLogin(f analyzeResult, data []byte) bool {
-	pw, ok := loginPassword(f.raw)
-	if !ok || !classify.IsUnusedPassword(pw) {
+	pw, ok := dummyCandidate(f.raw)
+	if !ok {
 		return false
 	}
 	if !allOccurrences(data, pw, func(d []byte, s int) bool {
@@ -334,18 +334,20 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 	}
 }
 
-// loginPassword is the password a finding holds: the value itself, or the password of a login URL.
-func loginPassword(raw string) (string, bool) {
-	i := strings.Index(raw, "://")
-	if i < 0 {
-		return raw, true
+// dummyCandidate returns the never-working password a finding holds: the finding itself, or the
+// password of a login URL that ends with its login (a query or parameter in it may set the real one).
+func dummyCandidate(raw string) (string, bool) {
+	pw := raw
+	if i := strings.Index(raw, "://"); i >= 0 {
+		userinfo, tail, ok := strings.Cut(raw[i+3:], "@")
+		if !ok {
+			return "", false
+		}
+		if _, pw, ok = strings.Cut(userinfo, ":"); !ok || strings.ContainsAny(strings.ReplaceAll(tail, `\/`, "/"), "@?;&#,%\\") {
+			return "", false
+		}
 	}
-	userinfo, _, ok := strings.Cut(raw[i+3:], "@")
-	if !ok {
-		return "", false
-	}
-	_, pw, ok := strings.Cut(userinfo, ":")
-	return pw, ok
+	return pw, classify.IsUnusedPassword(pw)
 }
 
 // escapedBreak reports an escape at i that encodes a line break, space or other link delimiter (\n, \u2003, \x0a),

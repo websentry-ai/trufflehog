@@ -165,3 +165,12 @@ func TestRepeatedFindingIsCountedPerFinding(t *testing.T) {
 	s.scan(context.Background(), []byte(login+strings.Repeat("filler text\n", 700)+login), 0)
 	require.Equal(t, 2.0, testutil.ToFloat64(label)-before, "a repeated value is counted per finding")
 }
+
+// A dummy login from a detector outside the curated set is counted as evaluated, so its suppressions have a denominator.
+func TestDummyLoginIsCountedAsEvaluated(t *testing.T) {
+	s := prodScanner(t)
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues("Redis", s.vendorMode.String())
+	before := testutil.ToFloat64(evaluated)
+	require.Empty(t, s.scan(context.Background(), []byte("REDIS_URL=redis://admin:fake@cache.acme.io:6379/0\n"), 0))
+	require.Equal(t, 1.0, testutil.ToFloat64(evaluated)-before)
+}

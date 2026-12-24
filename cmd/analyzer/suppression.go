@@ -530,7 +530,8 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	// A dummy login depends only on its password, so distinct URLs sharing one are checked once.
 	dummies := map[string]bool{}
 	for _, f := range in {
-		if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) && isCuratedVendor(f.EntityType) {
+		_, dummy := dummyCandidate(f.raw)
+		if s.vendorMode != suppressionOff && (dummy || !isGenericDetectorName(f.EntityType) && isCuratedVendor(f.EntityType)) {
 			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
 		}
 		key := [2]string{f.EntityType, f.raw}
@@ -563,7 +564,7 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte,
 			return true, reason, s.mode
 		}
 	}
-	if pw, ok := loginPassword(f.raw); ok && s.vendorMode != suppressionOff && classify.IsUnusedPassword(pw) {
+	if pw, ok := dummyCandidate(f.raw); ok && s.vendorMode != suppressionOff {
 		dummy, seen := dummies[pw]
 		if !seen {
 			dummy = dummyLogin(f, data)
