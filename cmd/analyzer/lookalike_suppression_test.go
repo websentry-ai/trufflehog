@@ -43,6 +43,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"redis":            "REDIS_URL=redis://admin:fake@127.0.0.1:6379/0",
 		"ipv6 loopback":    "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
 		"markdown link":    "see [db](postgresql://app:unused@localhost/app)",
+		"jdbc ipv6":        "JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none",
+		"local socket":     "DATABASE_URL=postgresql://app:unused@/app",
 		"escaped jdbc":     `{"output":"JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app"}`,
 	}
 	cfg := defaultScannerConfig()
@@ -63,6 +65,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"MONGO=mongodb://app:unused@db1:27017,db2:27017/app",
 		"DATABASE_URL=postgresql://app:unused@[fd00::1a2b]:5432/none",
 		"DATABASE_URL=postgresql://app:unused@localhost.acme.io/app",
+		`url = f"redis://app:fake@localhost{host_suffix}:6379/0"`,
+		"DATABASE_URL=postgresql://app:unused@localhost${SUFFIX}/app",
 	} {
 		require.NotEmpty(t, scanTypes(s, text), text)
 	}

@@ -318,14 +318,15 @@ func localLogin(raw string) (string, bool) {
 	}
 	host := strings.ToLower(u.Hostname())
 	ip := net.ParseIP(host)
-	return pw, host == "localhost" || ip != nil && ip.IsLoopback()
+	return pw, host == "" || host == "localhost" || ip != nil && ip.IsLoopback() // no host: a local socket
 }
 
 // urlAround returns the URL containing data[at], from its scheme to the first character a URL
-// cannot hold: a space, quote or bracket, or an escaped line break or quote. It starts after KEY= or a comma.
+// cannot hold: a space, quote or bracket, or an escaped line break or quote. It starts after KEY= or a comma;
+// a template inside it (localhost{suffix}) stays in, so the host does not read as local.
 func urlAround(data []byte, at int) string {
 	stop := func(i int, also string) bool {
-		return data[i] <= ' ' || strings.IndexByte("\"'`<>(){}"+also, data[i]) >= 0 || data[i] == '\\' && i+1 < len(data) && strings.IndexByte("nrt\"'", data[i+1]) >= 0
+		return data[i] <= ' ' || strings.IndexByte("\"'`<>()"+also, data[i]) >= 0 || data[i] == '\\' && i+1 < len(data) && strings.IndexByte("nrt\"'", data[i+1]) >= 0
 	}
 	lo, hi := at, at
 	for lo > 0 && !stop(lo-1, "=,") {
