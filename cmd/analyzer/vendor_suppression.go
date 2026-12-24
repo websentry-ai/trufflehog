@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -170,7 +171,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 		return true, reasonVendorStructuralEmbedded
 	}
 	// A path made only of words is never a token, whatever detector read it.
-	if classify.IsFilePath(f.raw) && !credentialVetoed(data, f.raw) && !labelledBy(data, f.raw, classify.IsKeyLabel) {
+	if classify.IsFilePath(f.raw) && !credentialVetoed(data, f.raw) && !keyLabelled(data, f.raw) {
 		return true, reasonVendorStructuralCode
 	}
 	rule, ok := vendorStructuralRules[f.EntityType]
@@ -180,7 +181,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if !rule.match(f.raw) {
 		return false, ""
 	}
-	if rule.vetoable && (credentialVetoed(data, f.raw) || rule.nameShaped && labelledBy(data, f.raw, classify.IsKeyLabel)) {
+	if rule.vetoable && (credentialVetoed(data, f.raw) || rule.nameShaped && keyLabelled(data, f.raw)) {
 		return false, ""
 	}
 	return true, rule.reason
@@ -197,11 +198,17 @@ func credentialVetoed(data []byte, raw string) bool {
 // credential checks miss. Used to keep vendor UUID findings that are labelled as
 // a real key.
 func credentialSuffixLabeled(data []byte, raw string) bool {
-	return labelledBy(data, raw, classify.IsCredentialSuffixLabel)
+	return labelledBy(data, raw, credentialContextWindow, classify.IsCredentialSuffixLabel)
 }
 
-// labelledBy reports whether any occurrence of raw follows a label isLabel matches.
-func labelledBy(data []byte, raw string, isLabel func(before string) bool) bool {
+// keyLabelled reports a value under a key label in any case (tomorrowKey =), read over a wider
+// window so a type annotation (: Readonly<string> | undefined =) still shows the label.
+func keyLabelled(data []byte, raw string) bool {
+	return labelledBy(data, raw, 2*credentialContextWindow, classify.IsKeyLabel)
+}
+
+// labelledBy reports whether any occurrence of raw follows, within window bytes, a label isLabel matches.
+func labelledBy(data []byte, raw string, window int, isLabel func(before string) bool) bool {
 	rb := []byte(raw)
 	if len(rb) == 0 {
 		return false
@@ -212,10 +219,7 @@ func labelledBy(data []byte, raw string, isLabel func(before string) bool) bool 
 			break
 		}
 		pos := off + i
-		lo := pos - credentialContextWindow
-		if lo < 0 {
-			lo = 0
-		}
+		lo := max(0, pos-window)
 		if isLabel(string(data[lo:pos])) {
 			return true
 		}
@@ -304,7 +308,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		// The user must follow a scheme's slashes, raw or JSON-escaped (not a query's password=a/b:fake@),
 		// and a web link's path can carry a token, so only non-web connection strings qualify.
 		scheme := strings.ToLower(strings.ReplaceAll(string(data[max(0, start-12):start+1]), `\/`, "/"))
-		if !strings.HasSuffix(scheme, "://") || strings.HasSuffix(scheme, "http://") || strings.HasSuffix(scheme, "https://") {
+		if !strings.HasSuffix(scheme, "://") || slices.ContainsFunc([]string{"http://", "https://", "ws://", "wss://"}, func(w string) bool { return strings.HasSuffix(scheme, w) }) {
 			return false
 		}
 		off = end + len(slot)

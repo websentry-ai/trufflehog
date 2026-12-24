@@ -100,6 +100,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		[]byte(strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40))))
 	// A web link behind a dummy login may carry a token in a one-part path.
 	require.NotEmpty(t, scanTypes(s, "HOOK=https://deploy:fake@ci.acme.io/abcdefghij12"))
+	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "fake"}, []byte("WS=wss://deploy:fake@ci.acme.io/abcdefgh12")))
 	require.False(t, dummyLogin(analyzeResult{EntityType: "URI", raw: "fake"}, []byte(`{"output":"HOOK=https:\/\/deploy:fake@ci.acme.io\/abcdefghij12"}`)))
 	// A dummy-looking login inside a query value is not a login.
 	jdbc := "jdbc:postgresql://db/app?user=app&password=demo/app:fake@db"
@@ -166,6 +167,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `var tomorrowKey string = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `const tomorrowKey: string | undefined = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `const TOMORROW_KEY: &'static str = "tomorrowClientName";`},
+		{"TomorrowIO", "tomorrowClientName", `const tomorrowApiKey: Readonly<string> | undefined = "tomorrowClientName"`},
+		{"MaxMindLicense", "dbipCountryCodes", "maxmind license: dbipCountryCodes"},
 		{"TomorrowIO", "tomorrowClientName", `os.getenv("TOMORROW_KEY", "tomorrowClientName")`},
 		{"TomorrowIO", "tomorrowClientName", `process.env.tomorrowKey ?? "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `${TOMORROW_KEY:-tomorrowClientName}`},
