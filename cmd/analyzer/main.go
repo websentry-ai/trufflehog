@@ -73,6 +73,7 @@ type analyzeResult struct {
 	Source     string            `json:"source"`
 	Metadata   map[string]string `json:"metadata,omitempty"`
 	raw        string
+	keywords   []string
 }
 
 type scanner struct {
@@ -226,6 +227,7 @@ func (s *scanner) scan(ctx context.Context, data []byte, threshold float64) []an
 	start := time.Now()
 	defer func() { scanDuration.Observe(time.Since(start).Seconds()) }()
 
+	ctx = withOuterRequest(ctx, data)
 	kept := s.scanText(ctx, data, threshold)
 	if decoded := s.scanEncoded(ctx, data, threshold, kept); len(decoded) > 0 {
 		// A named credential found inside an encoded run replaces the generic
@@ -292,7 +294,8 @@ func (s *scanner) scanText(ctx context.Context, data []byte, threshold float64) 
 			others = append(others, r)
 		}
 	}
-	kept := s.applySuppression(ctx, dedupeOverlapping(others), data, shapes)
+	spanned := withFindingSpans(ctx, others)
+	kept := s.applySuppression(spanned, dedupeOverlapping(s.preferWholeKeywordVendors(spanned, others, data)), data, shapes)
 	if len(logins) > 0 {
 		kept = placeLogins(kept, s.applySuppression(ctx, logins, data, shapes))
 	}
@@ -342,7 +345,7 @@ func (s *scanner) scanEncoded(ctx context.Context, data []byte, threshold float6
 		// The decoded text is scanned on its own. Auth context just before the run
 		// ("Authorization: Basic <run>") is read where it is, in the request.
 		before := customdetectors.HasLoginContextBefore(data, part.from)
-		found := s.scanText(customdetectors.WithLoginContextBefore(ctx, before), decoded, threshold)
+		found := s.scanText(customdetectors.WithLoginContextBefore(withLabelBefore(ctx, data, part.from), before), decoded, threshold)
 		hasNamed := false
 		for _, f := range found {
 			hasNamed = hasNamed || !isGenericDetectorName(f.EntityType)
@@ -652,6 +655,7 @@ func (s *scanner) detect(ctx context.Context, core *ahocorasick.Core, data []byt
 				Source:     "trufflehog",
 				Metadata:   exposedMetadata(res.ExtraData),
 				raw:        string(res.Raw),
+				keywords:   match.Keywords(),
 			})
 			out = append(out, secretPartResults(runes, entity, res, score, runeBase)...)
 		}

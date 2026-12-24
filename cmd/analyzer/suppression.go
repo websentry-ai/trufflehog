@@ -519,8 +519,13 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
-	for _, f := range in {
-		suppress, reason, mode := s.decideAny(f, shapes, data)
+	logins := factsFor(ctx, data)
+	for i, f := range in {
+		if ctx.Err() != nil {
+			kept = append(kept, in[i:]...)
+			break
+		}
+		suppress, reason, mode := s.decideAny(f, shapes, data, logins)
 		if !suppress {
 			kept = append(kept, f)
 			continue
@@ -538,7 +543,7 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	return kept
 }
 
-func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte) (bool, string, suppressionMode) {
+func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, logins *documentFacts) (bool, string, suppressionMode) {
 	if s.mode != suppressionOff {
 		if suppress, reason := decideSuppression(f, shapes, data); suppress {
 			return true, reason, s.mode
@@ -549,11 +554,15 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte)
 			return true, reason, s.vendorMode
 		}
 	}
+	if s.vendorMode != suppressionOff && f.EntityType == customdetectors.DBConnectionURIName &&
+		(logins.isLocalPlaceholderLoginURL(f.raw) || logins.allLocalPlaceholders(f.raw)) {
+		return true, reasonVendorStructuralLocalLogin, s.vendorMode
+	}
 	if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) {
 		if isCuratedVendor(f.EntityType) {
 			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
 		}
-		if suppress, reason := decideVendorSuppression(f, data); suppress {
+		if suppress, reason := decideVendorSuppressionWith(f, data, logins); suppress {
 			return true, reason, s.vendorMode
 		}
 	}

@@ -19,7 +19,7 @@ const URLLoginCredentialName = "url-login-credential"
 var urlLoginRegex = regexp.MustCompile(`(?i)\b(?:https?|wss?|s?ftps?|ssh|git(?:\+\w+)?|svn(?:\+\w+)?|rediss?|amqps?` +
 	`|mongodb(?:\+srv)?|cloudinary|mqtts?|nats|rtsps?|ldaps?|smtps?|imaps?` +
 	`|(?:postgres(?:ql)?|mysql|mariadb|oracle|mssql|sqlserver|clickhouses?|snowflake)(?:\+\w+)?)` +
-	`://[A-Za-z0-9\-._~%!$&'()*+=]*:([A-Za-z0-9\-._~%!$&'()*+=:]{3,})@`)
+	`://([A-Za-z0-9\-._~%!$&'()*+=]*):([A-Za-z0-9\-._~%!$&'()*+=:]{3,})@`)
 
 // A port glued to an address ("db.acme.io:5432&jane@acme.com") reads like a
 // password starting with digits; only a host with a path or port after it, as
@@ -76,7 +76,7 @@ func (d urlLoginDetector) FromData(_ context.Context, _ bool, data []byte) ([]de
 	var results []detectors.Result
 Logins:
 	for _, m := range urlLoginRegex.FindAllSubmatchIndex(data, -1) {
-		pw := data[m[2]:m[3]]
+		pw := data[m[4]:m[5]]
 		if portShaped.Match(pw) && !hostThenPath.Match(data[m[1]:]) {
 			continue
 		}
@@ -90,7 +90,7 @@ Logins:
 			DetectorName: URLLoginCredentialName,
 			Raw:          bytes.Clone(pw),
 		}
-		r.SetChunkOffset(int64(m[2]))
+		r.SetChunkOffset(int64(m[4]))
 		results = append(results, r)
 	}
 	return results, nil

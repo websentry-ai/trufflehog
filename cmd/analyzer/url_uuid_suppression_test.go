@@ -55,7 +55,7 @@ func TestGenericDetectorsSkipInURLAndUUID(t *testing.T) {
 		{"connection uri is the finding", customdetectors.DBConnectionURIName, "postgres://u:" + secret + "@h/db", "postgres://u:" + secret + "@h/db", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sup, _, _ := s.decideAny(analyzeResult{EntityType: tc.entity, raw: tc.raw}, nil, []byte(tc.doc))
+			sup, _, _ := s.decideAny(analyzeResult{EntityType: tc.entity, raw: tc.raw}, nil, []byte(tc.doc), &documentFacts{data: []byte(tc.doc)})
 			require.Equal(t, tc.want, sup)
 		})
 	}

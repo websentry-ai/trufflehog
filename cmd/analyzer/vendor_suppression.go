@@ -121,16 +121,29 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 }
 
 func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
+	return decideVendorSuppressionWith(f, data, &documentFacts{data: data})
+}
+
+func decideVendorSuppressionWith(f analyzeResult, data []byte, logins *documentFacts) (bool, string) {
 	// A login's password is a credential by its position, so the context rules
 	// below, written for tokens in free text, don't apply; only its own rule does.
 	if f.EntityType == customdetectors.URLLoginCredentialName {
 		if rule := vendorStructuralRules[f.EntityType]; rule.match(f.raw) {
 			return true, rule.reason
 		}
+		if logins.allLocalPlaceholders(f.raw) {
+			return true, reasonVendorStructuralLocalLogin
+		}
 		return false, ""
+	}
+	if logins.isLocalPlaceholderLoginURL(f.raw) {
+		return true, reasonVendorStructuralLocalLogin
 	}
 	if contextSuppressed(data, f.raw, digestAtFor(f.raw)) {
 		return true, reasonVendorStructuralDigest
+	}
+	if logins.keywordOnlyInsideWords(f.raw, f.keywords) && !logins.overlapsAnotherDetector(f) {
+		return true, reasonVendorKeywordFragment
 	}
 	if suppress, reason := decideURLAndUUID(f, data); suppress {
 		return true, reason
