@@ -43,6 +43,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"redis host":       "REDIS_URL=redis://admin:fake@cache.acme.io:6379/0",
 		"ipv6 host":        "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
 		"ipv6 hextets":     "DATABASE_URL=postgresql://app:unused@[fd00::1a2b]:5432/none",
+		"compose host":     "DATABASE_URL=postgresql://app:unused@postgres-primary:5432/app",
 		"seed list":        "MONGO=mongodb://app:unused@db1:27017,db2:27017/app",
 		"markdown link":    "see [db](postgresql://app:unused@db.acme.io/app)",
 	}
