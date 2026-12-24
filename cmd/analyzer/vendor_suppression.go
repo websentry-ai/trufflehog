@@ -389,24 +389,7 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 			}
 			return k
 		}
-		// a new key, keyword argument or URL, which cannot extend a host: "name":, echo=, "redis://…"; a
-		// host=, "server": or "address": later in the same call or object may override it
-		nextItem := func(k int) bool {
-			rest := data[k:min(len(data), k+256)]
-			for i, depth := 0, 0; i < len(rest); i++ {
-				if strings.IndexByte("([{", rest[i]) >= 0 {
-					depth++
-				} else if strings.IndexByte(")]}", rest[i]) >= 0 {
-					if depth == 0 {
-						rest = rest[:i] // the call's or object's own close
-						break
-					}
-					depth--
-				}
-			}
-			if hostKeyPat.Match(rest) {
-				return false
-			}
+		nextItem := func(k int) bool { // a new key, keyword argument or URL, which cannot extend a host: "name":, echo=, "redis://…"
 			if escaped && k < len(data) && data[k] == '\\' {
 				k++
 			}
@@ -435,20 +418,89 @@ func urlAround(data []byte, at int) (login string, joined bool) {
 		for w < len(data) && isIdentByte(data[w]) {
 			w++
 		}
+		name := assignedName(data, lo)
+		reused := len(name) > 0 && string(data[k:w]) == name
 		for w < len(data) && (data[w] == ' ' || data[w] == '\t') {
 			w++
 		}
-		// A literal (f".acme.io"), a bare name ending the statement (a macro: DOMAIN_SUFFIX;) or an append
-		// (url += ".acme.io") may extend the host.
-		value := quote(w) || w == len(data) || strings.IndexByte(";),]}\r\n\\", data[w]) >= 0 ||
-			bytes.HasPrefix(data[w:], []byte("+=")) || bytes.HasPrefix(data[w:], []byte(".=")) || bytes.HasPrefix(data[w:], []byte("<<"))
+		if reused && w+1 < len(data) && data[w] == '=' && data[w+1] != '=' {
+			// a plain reassignment replaces the string unless it reads it again (url = url + ".acme.io")
+			line := data[w+1:]
+			if n := bytes.IndexAny(line, "\r\n\\"); n >= 0 {
+				line = line[:n]
+			}
+			reused = wordIn(line, name)
+		}
+		// A literal (f".acme.io"), a bare name ending the statement (a macro: DOMAIN_SUFFIX;) or the string's
+		// own name again may extend the host.
+		value := reused || quote(w) || w == len(data) || strings.IndexByte(";),]}\r\n\\", data[w]) >= 0
 		// Only the end of the statement may follow the string: anything else (an operator, another
 		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one or with a value.
 		ends := k == len(data) || data[k] == ';' || data[k] == '-' && data[k-1] == ' ' && k+1 < len(data) && isIdentByte(data[k+1]) || escaped && data[k] == '"' || data[k] == ',' && nextItem(skip(k+1)) ||
 			newline && (isIdentByte(data[k]) && !value || strings.IndexByte("<{[*", data[k]) >= 0)
 		joined = joined || !ends
 	}
-	return strings.TrimRight(string(data[lo:hi]), ";,"), joined // a shell statement's ; or a flow list's ,
+	return strings.TrimRight(string(data[lo:hi]), ";,"), joined || hostKeyNear(data, lo, hi) // a shell statement's ; or a flow list's ,
+}
+
+// assignedName is the name a string starting at data[lo] is assigned to (url = "…", u := "…"), or "".
+func assignedName(data []byte, lo int) string {
+	i := lo - 1
+	for i >= 0 && strings.IndexByte("\"'`\\ \t", data[i]) >= 0 {
+		i--
+	}
+	if i < 1 || data[i] != '=' || strings.IndexByte("=!<>", data[i-1]) >= 0 {
+		return ""
+	}
+	for i--; i >= 0 && strings.IndexByte(": \t", data[i]) >= 0; i-- {
+	}
+	end := i + 1
+	for i >= 0 && isIdentByte(data[i]) {
+		i--
+	}
+	return string(data[i+1 : end])
+}
+
+// wordIn reports whether name occurs in b as a whole identifier.
+func wordIn(b []byte, name string) bool {
+	for off := 0; ; {
+		i := bytes.Index(b[off:], []byte(name))
+		if i < 0 {
+			return false
+		}
+		s, e := off+i, off+i+len(name)
+		if (s == 0 || !isIdentByte(b[s-1])) && (e == len(b) || !isIdentByte(b[e])) {
+			return true
+		}
+		off = e
+	}
+}
+
+// hostKeyNear reports a host key (host=, "server":) in the call or object around data[lo:hi], which may send the
+// connection elsewhere. Only text inside the enclosing brackets, at most 256 bytes each way, is read.
+func hostKeyNear(data []byte, lo, hi int) bool {
+	before, after := data[max(0, lo-256):lo], data[hi:min(len(data), hi+256)]
+	inner := func(b []byte, open, close string, step int) []byte {
+		i, end := 0, len(b)
+		if step < 0 {
+			i, end = len(b)-1, -1
+		}
+		for depth := 0; i != end; i += step {
+			if strings.IndexByte(close, b[i]) >= 0 {
+				depth++
+			} else if strings.IndexByte(open, b[i]) >= 0 {
+				if depth == 0 {
+					if step < 0 {
+						return b[i+1:]
+					}
+					return b[:i]
+				}
+				depth--
+			}
+		}
+		return nil // no enclosing bracket: a config line, where other keys name other things
+	}
+	return hostKeyPat.Match(inner(before, "([{", ")]}", -1)) || hostKeyPat.Match(inner(after, ")]}", "([{", 1))
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.

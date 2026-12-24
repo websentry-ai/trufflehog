@@ -88,6 +88,10 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		`psycopg2.connect("postgresql://app:fake@localhost/app", connect_timeout=5, host="db.acme.io")`,
 		`psycopg2.connect("postgresql://app:fake@localhost/app", options=opts(), host="db.acme.io")`,
 		"url = \"redis://app:fake@localhost\"\nurl += \".acme.io:6379/0\"",
+		"url = \"redis://app:fake@localhost:6379/0\"\nurl = url + \".acme.io\"",
+		"url = 'redis://app:fake@localhost:6379/0'\nurl = url.replace('localhost', 'db.acme.io')",
+		`psycopg2.connect(host="db.acme.io", dsn="postgresql://app:fake@localhost/app")`,
+		`{"host": "prod.acme.io", "url": "redis://app:fake@localhost"}`,
 		`{"url": "redis://app:fake@localhost", "host": "prod.acme.io"}`,
 		"const char *u = \"redis://app:fake@localhost\"\n    DOMAIN_SUFFIX;",
 		`{"output":"url = (\"redis://app:fake@localhost\"\n       rb\".acme.io:6379/0\")"}`,
@@ -171,6 +175,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("fake", `{"urls":["redis://app:fake@localhost/0","redis://app:fake@localhost/1"]}`))
 	require.True(t, local("fake", `{"output":"{\"urls\":[\"redis:\/\/app:fake@localhost\/0\", \"redis:\/\/app:fake@localhost\/1\"]}"}`))
 	require.True(t, local("unused", "DB=postgresql://app:unused@127.0.0.1/unused"))
+	require.True(t, local("fake", "DB_HOST=localhost\nDATABASE_URL=postgresql://app:fake@localhost/app\nREDIS_HOST=localhost"))
+	require.True(t, local("fake", "url = \"redis://app:fake@localhost/0\"\nurl = \"redis://app:fake@localhost/1\""))
 	require.True(t, local("unused", "psql 'postgresql://app:unused@localhost/app' -c 'SELECT 1'"))
 	require.True(t, local("unused", "urls: [postgresql://app:unused@localhost/app, postgresql://app:unused@localhost/other]"))
 	require.True(t, local("unused", "engine = create_engine(\"postgresql://app:unused@127.0.0.1:1/none\")\nengine.dispose()"))
