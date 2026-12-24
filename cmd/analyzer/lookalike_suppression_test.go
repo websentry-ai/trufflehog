@@ -92,6 +92,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"url = 'redis://app:fake@localhost:6379/0'\nurl = url.replace('localhost', 'db.acme.io')",
 		`psycopg2.connect(host="db.acme.io", dsn="postgresql://app:fake@localhost/app")`,
 		`{"host": "prod.acme.io", "url": "redis://app:fake@localhost"}`,
+		"DB=postgresql://app:fake@localhost/app host=db.acme.io",
 		`{"url": "redis://app:fake@localhost", "host": "prod.acme.io"}`,
 		"const char *u = \"redis://app:fake@localhost\"\n    DOMAIN_SUFFIX;",
 		`{"output":"url = (\"redis://app:fake@localhost\"\n       rb\".acme.io:6379/0\")"}`,

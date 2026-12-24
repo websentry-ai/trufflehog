@@ -268,7 +268,8 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 
 // dummyLogin reports a finding whose password is a never-working word (unused, fake, invalid) in a
 // connection string to this machine (app:unused@127.0.0.1/none), which reaches nothing a leak could expose
-// (a loopback tunnel to a remote database whose real password is one of these words is the accepted limit).
+// (accepted limits: a loopback tunnel to a remote database whose real password is one of these words, and a
+// host override on another config line, such as a sibling YAML host: key).
 // Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
 // follow a password label or flag or be glued to other text.
 func dummyLogin(f analyzeResult, data []byte) bool {
@@ -476,8 +477,8 @@ func wordIn(b []byte, name string) bool {
 	}
 }
 
-// hostKeyNear reports a host key (host=, "server":) in the call or object around data[lo:hi], which may send the
-// connection elsewhere. Only text inside the enclosing brackets, at most 256 bytes each way, is read.
+// hostKeyNear reports a host key (host=, "server":) in the call, object or line around data[lo:hi], which may
+// send the connection elsewhere. At most 256 bytes each way are read.
 func hostKeyNear(data []byte, lo, hi int) bool {
 	before, after := data[max(0, lo-256):lo], data[hi:min(len(data), hi+256)]
 	inner := func(b []byte, open, close string, step int) []byte {
@@ -498,7 +499,14 @@ func hostKeyNear(data []byte, lo, hi int) bool {
 				depth--
 			}
 		}
-		return nil // no enclosing bracket: a config line, where other keys name other things
+		// no enclosing bracket: only the same line, since other config lines (DB_HOST=) name other things
+		if step < 0 {
+			return b[bytes.LastIndexAny(b, "\r\n")+1:]
+		}
+		if n := bytes.IndexAny(b, "\r\n"); n >= 0 {
+			return b[:n]
+		}
+		return b
 	}
 	return hostKeyPat.Match(inner(before, "([{", ")]}", -1)) || hostKeyPat.Match(inner(after, ")]}", "([{", 1))
 }
