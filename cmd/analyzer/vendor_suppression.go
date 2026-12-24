@@ -313,8 +313,12 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		}
 		off = end + len(slot)
 		// To the end of the connection string: hosts (a seed list is comma-separated), path, ';' or '?' parameters.
-		j, inPath := off, false
-		for ; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>)]", data[j]) < 0; j++ {
+		j, inPath, inHost6 := off, false, false
+		for ; j < len(data) && data[j] > ' ' && strings.IndexByte("\"'`<>)", data[j]) < 0; j++ {
+			if data[j] == ']' && !inHost6 {
+				break // a Markdown or list bracket ends it; an IPv6 host ([::1]) does not
+			}
+			inHost6 = inHost6 && data[j] != ']' || data[j] == '['
 			inPath = inPath || data[j] == '/'
 			if data[j] == '\\' && j+1 < len(data) && strings.IndexByte("nrt\"'", data[j+1]) >= 0 {
 				break // an escaped line break, tab or quote ends it

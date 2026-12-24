@@ -106,6 +106,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A dummy-looking login inside a query value is not a login.
 	jdbc := "jdbc:postgresql://db/app?user=app&password=demo/app:fake@db"
 	require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)))
+	// An IPv6 host does not end the login before its query.
+	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"},
+		[]byte("DB=postgresql://app:fake@[::1]:5432/app?password="+pw)))
 	// A login nested in another URL's parameter is that parameter's value, not a login.
 	jdbc = "jdbc:aerospike:db:3000/app?user=app&password=redis://app:fake@cache/app"
 	require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)))
