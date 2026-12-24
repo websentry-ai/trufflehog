@@ -204,6 +204,7 @@ func TestLookalike_FilePathIsNotASecret(t *testing.T) {
 		{"/Users/jdoe/projects/frontend-app", "worktree path: /Users/jdoe/projects/frontend-app", true},
 		{"~/work/checkout/service", "azure cache at ~/work/checkout/service", true},
 		{"/home/deploy/keys/main", "azure path /home/deploy/keys/main", true},
+		{"/home/deploy/keys/main", "Token: written to cache at /home/deploy/keys/main", true},
 		{"/home/deploy/keys/main", "client_secret = /home/deploy/keys/main", false},
 		{"/home/deploy/keys/main", `clientSecret := "/home/deploy/keys/main"`, false},
 		{"/aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", "azure /aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", false},
