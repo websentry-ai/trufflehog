@@ -44,6 +44,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"ipv6 loopback":    "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
 		"markdown link":    "see [db](postgresql://app:unused@localhost/app)",
 		"jdbc ipv6":        "JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none",
+		"same username":    "DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none",
 		"escaped jdbc":     `{"output":"JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app"}`,
 	}
 	cfg := defaultScannerConfig()
@@ -207,7 +208,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	require.Contains(t, scanTypes(s, `tomorrowKey = "RecentTomorrowForecastsCardViews"`), "TomorrowIO")
 	require.Contains(t, scanTypes(s, "tomorrowiokey=RecentTomorrowForecastsCardViews"), "TomorrowIO")
 	// A word that merely ends in key is not a key label.
-	for _, text := range []string{"tomorrow monkey=tomorrowClientName", "tomorrow MONKEY=tomorrowClientName", "tomorrow keyboard shortcut tomorrowClientName", "tomorrow Tokenizer output tomorrowClientName", "const tomorrowKeyboard = tomorrowClientName", "TOMORROW_KEYBOARD=tomorrowClientName"} {
+	for _, text := range []string{"tomorrow monkey=tomorrowClientName", "tomorrow MONKEY=tomorrowClientName", "tomorrow keyboard shortcut tomorrowClientName", "tomorrow Tokenizer output tomorrowClientName", "const tomorrowKeyboard = tomorrowClientName", "TOMORROW_KEYBOARD=tomorrowClientName", "tomorrowMonkey = tomorrowClientName"} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "tomorrowClientName"}, []byte(text))
 		require.True(t, got, text)
 	}

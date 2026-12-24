@@ -283,6 +283,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 				return false
 			}
 			found = true
+		} else if s > 0 && data[s-1] == '/' && bytes.HasPrefix(data[e:], []byte(":"+pw+"@")) {
+			continue // the same word as this login's username (fake:fake@)
 		} else if (s > 0 && isIdentByte(data[s-1])) || e == len(data) || !isIdentByte(data[e]) {
 			return false // standing alone (-pfake, %3Dfake, PASSWORD=fake), it may be another password
 		}
