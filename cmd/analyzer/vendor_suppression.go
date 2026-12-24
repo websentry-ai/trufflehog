@@ -132,14 +132,14 @@ func decideURLAndUUID(f analyzeResult, data []byte) (bool, string) {
 			u, at, ok = unescapedAround(d, s, len(f.raw))
 		}
 		inLink := ok && inHTTPURL(u, at) && !inUserinfoAt(u, at, len(f.raw)) && !inUserinfoAt(d, s, len(f.raw))
-		if inLink {
+		if inLink && !inHTTPURL(d, s) {
 			link := u[max(0, at-maxLinkRun):at]
 			link = link[bytes.LastIndex(link, []byte("://"))+3:]
 			host, _, _ := bytes.Cut(link, []byte("/"))
-			// A link to the vendor's own host carries its key (mainnet.infura.io/v3/<key>). In a link only
-			// decoding reveals, a parameter (?auth=, #access_token=) stays reported as before; only path parts are dropped.
 			ownHost := slices.Contains(strings.FieldsFunc(strings.ToLower(string(host)), func(r rune) bool { return r == '.' || r == '-' || r == ':' }), strings.ToLower(f.EntityType))
-			inLink = !ownHost && (inHTTPURL(d, s) || !bytes.ContainsAny(link, "?#&="))
+			// In a link only decoding reveals, a parameter (?auth=) or a key on the vendor's own host
+			// (mainnet.infura.io/v3/<key>) stays reported as before; only other path parts are dropped.
+			inLink = !ownHost && !bytes.ContainsAny(link, "?#&=")
 		}
 		return inLink || digestAt(d, s)
 	}) {

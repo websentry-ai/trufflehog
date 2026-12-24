@@ -112,18 +112,19 @@ func TestLookalike_SecretBesideEscapedURLIsKept(t *testing.T) {
 	require.Contains(t, scanTypes(s, bot), "TelegramBotToken")
 }
 
-// A key in the path of a link to the vendor's own host is that vendor's key.
+// A key in an escaped link to the vendor's own host is still that vendor's key.
 func TestLookalike_KeyInVendorLinkIsKept(t *testing.T) {
 	s := lookalikeScanner(t)
 	for _, c := range [][2]string{
 		{"Infura", `{"output":"curl https:\/\/mainnet.infura.io\/v3\/3f9c1a7b2e8d4c6f0a5b9e1d7c3f8a2b"}`},
-		{"Infura", "curl https://mainnet.infura.io/v3/3f9c1a7b2e8d4c6f0a5b9e1d7c3f8a2b"},
 		{"Alchemy", `{"output":"curl https:\/\/eth-mainnet.g.alchemy.com\/v2\/Qa7xTw2mEz9rUb4IKe8voAbC1dEfGh3J"}`},
 	} {
 		require.Contains(t, scanTypes(s, c[1]), c[0], c[1])
 	}
 	// Only a whole host label names the vendor: box in sandbox does not.
-	require.Empty(t, scanTypes(s, "GET https://api.sandbox.acme.io/v1/orders/3f9c1a7b2e8d4c6f0a5b9e1d7c3f8a2b"))
+	require.Empty(t, scanTypes(s, `{"output":"GET https:\/\/api.sandbox.acme.io\/v1\/orders\/3f9c1a7b2e8d4c6f0a5b9e1d7c3f8a2b"}`))
+	// A plain share link keeps the in-link reading.
+	require.Empty(t, scanTypes(s, "see https://app.box.com/s/k3j9x0q2m8w7v6u5t4s3r2p1o0n9m8l7"))
 }
 
 func TestLookalike_DummyDatabasePasswords(t *testing.T) {
