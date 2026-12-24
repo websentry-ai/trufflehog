@@ -239,6 +239,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey: string = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `var tomorrowKey string = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `const TOMORROW_KEY: &str = "tomorrowClientName";`},
+		{"TomorrowIO", "tomorrowClientName", "TOMORROWKEY=tomorrowClientName"},
+		{"TomorrowIO", "tomorrowClientName", "tomorrowKey -> tomorrowClientName"},
 		{"TomorrowIO", "tomorrowClientName", `setTomorrowKey("tomorrowClientName")`},
 		{"MaxMindLicense", "dbipCountryCodes", `maxmindLicense = "dbipCountryCodes"`},
 		{"TomorrowIO", "tomorrowClientName", `const tomorrowAPIKey = "tomorrowClientName"`},
