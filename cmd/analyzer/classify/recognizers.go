@@ -548,8 +548,8 @@ func HostValues(text string) []string {
 	return hosts
 }
 
-// passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
-var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|(?:^|[^a-z])(?:pw|pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)
+// passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, rootpw, PSW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
+var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|pw(?:[^a-z]|$)|psw|(?:^|[^a-z])(?:pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)
 
 // IsPasswordHint reports text that may introduce a password: a key label or a password label or flag.
 func IsPasswordHint(before string) bool {

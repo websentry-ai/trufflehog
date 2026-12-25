@@ -269,8 +269,9 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // machine that a line or code span assigns whole (DATABASE_URL=postgresql://app:unused@127.0.0.1/none), which reaches
 // nothing a leak could expose. Anything that may send it elsewhere keeps the finding: other text beside it, a next
 // line that carries the expression on, its name used anywhere else, or a host key or flag naming
-// another machine, or text hidden in a base64 run that may do either (accepted limit: a loopback tunnel to a remote
-// database whose real password is one of these words).
+// another machine, or text hidden in a base64 run that may do either (accepted limit: a loopback that reaches a remote
+// database whose real password is one of these words, through a tunnel, a remapped localhost or the file being copied
+// to another machine).
 // Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
 // follow a password label or flag or be glued to other text.
 func dummyLogin(f analyzeResult, data []byte) bool {
@@ -313,6 +314,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return false // glued after other text, an assignment or into a login (-pfake, X=fake, app:fake, app/fake@db, ACL >fake), it may be another password
 		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[max(0, s-2*credentialContextWindow):s])) {
 			return false // a word after a password label or flag (PASSWORD=fake, -p fake) may be another password
+		} else if s > 0 && e < len(data) && strings.IndexByte(`"'`, data[s-1]) >= 0 && data[e] == data[s-1] {
+			return false // a quoted word may be a password argument (connect("db.acme.io", "app", "fake"))
 		}
 	}
 }
