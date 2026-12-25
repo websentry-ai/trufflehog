@@ -172,6 +172,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nos.putenv(\"PGHOSTADDR\", \"203.0.113.7\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nexport PGHOSTADDR=\\\n  203.0.113.7",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenv:\n  - name: PGHOSTADDR\n    value: \"203.0.113.7\"",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenv:\n  - name: PGHOSTADDR # primary\n    value: \"203.0.113.7\"",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST={{ .Values.dbHost }}",
 		"database:\n  url: postgresql://app:fake@localhost/app\n  host: \"{{ db_host }}\"",
 		"const s = `\nDATABASE_URL=postgresql://app:fake@localhost/app\n`.replace(\"localhost\", \"db.acme.io\")",
@@ -277,13 +278,16 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		require.False(t, local("fake", text), text)
 	}
 	require.NotEmpty(t, entitiesOver(t, s, "JDBC=jdbc:mysql://app:fake@localhost:3306/app?user=app&password="+pw, pw))
+	inSpan := func(v string) []byte { return []byte("We set `DB=" + v + "`.") }
+	clean := "jdbc:postgresql://app:fake@localhost/app"
+	require.True(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: clean}, inSpan(clean)), "the guards below differ from this only in the URL")
 	// A finding that runs on past its login may carry the real password.
 	for _, jdbc := range []string{`jdbc:postgresql://app:fake@localhost/app\name?password=` + pw, "jdbc:postgresql://app:fake@localhost/app?password=" + pw} {
-		require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)), jdbc)
+		require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, inSpan(jdbc)), jdbc)
 	}
 	// A login nested in a query value does not clear the outer finding.
 	for _, jdbc := range []string{"jdbc:postgresql://localhost/app?user=app&password=demo/app:fake@localhost", "jdbc:aerospike:db:3000/app?user=app&password=redis://app:fake@localhost/app"} {
-		require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, []byte("DB="+jdbc)), jdbc)
+		require.False(t, dummyLogin(analyzeResult{EntityType: "JDBC", raw: jdbc}, inSpan(jdbc)), jdbc)
 	}
 	// Web links keep their findings: their path can carry a token.
 	for _, hook := range []string{`x\nhttps://deploy:fake@localhost/abcdefghij12`, "git+https://deploy:fake@localhost/abcdefghij12", "http+unix://deploy:fake@localhost/abcdefghij", "https://deploy:fake@localhost/abcdefghij12", "wss://deploy:fake@127.0.0.1/abcdefgh12", `https:\/\/deploy:fake@localhost\/abcdefghij12`} {
