@@ -168,6 +168,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n  - db.acme.io",
 		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, application_name=\"batch #1\", host=\"db.acme.io\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenv:\n  - name: \"PGHOSTADDR\" # primary\n    value: \"203.0.113.7\"",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenv:\n  - value: \"203.0.113.7\"\n    name: PGHOSTADDR",
 		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, application_name=\"say \\\" #1\", host=\"db.acme.io\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n\n  - db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'db.acme.io'))",
@@ -333,6 +334,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		"tomorrow class import":      "import { tomorrowRange } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
 		"tomorrow compass import":    "import { tomorrowCompass } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
 		"tomorrow class declaration": "// tomorrow forecast\nclass RecentTomorrowForecastsCardViews {}",
+		"tomorrow import comment":    "import {\n  tomorrowRange,\n  // Card view\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
+		"tomorrow import block":      "import {\n  tomorrowRange, /* Card view */ RecentTomorrowForecastsCardViews,\n} from './cards';",
 		"maxmind json field":         `{"maxmindAsn": 13977, "dbipCountryCodes": "FL"}`,
 	} {
 		t.Run(name, func(t *testing.T) {

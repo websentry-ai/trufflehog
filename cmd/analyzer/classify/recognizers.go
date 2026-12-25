@@ -599,11 +599,17 @@ func HostValues(text string) []string {
 			}
 		}
 	}
+	for _, m := range envHostName.FindAllStringSubmatch(text, -1) {
+		hosts = append(hosts, m[1]) // its value may come before or after it, so the entry itself counts
+	}
 	for _, m := range loopbackRewrite.FindAllStringSubmatch(text, -1) {
 		hosts = append(hosts, m[1]+m[2])
 	}
 	return hosts
 }
+
+// envHostName is a Kubernetes or compose env entry naming a host variable (name: PGHOSTADDR), whatever its field order.
+var envHostName = regexp.MustCompile(`(?:^|\s|[{,])name["']?[ \t]*:[ \t]*["']?([A-Z0-9_]*(?:HOST|ADDR|SERVER)[A-Z0-9_]*)\b`)
 
 // loopbackRewrite finds a quoted loopback address swapped for something else: a literal, f-string or variable
 // (.replace('localhost', 'db.acme.io'), .replace("127.0.0.1", f"db.{region}.acme.io"), .replace('localhost', host)).

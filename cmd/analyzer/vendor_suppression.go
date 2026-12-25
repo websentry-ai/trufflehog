@@ -265,8 +265,8 @@ func endsWithWord(text []byte, words ...string) bool {
 // importItem reports whether text ends inside an import or export list: back over names, commas and spaces to a { that
 // follows the keyword, within 4 KiB so many distinct names stay linear.
 func importItem(text []byte) bool {
-	braced := false
-	for n := len(text); n > 0 && len(text)-n < 4096; {
+	braced, lo := false, max(len(text)-4096, 0)
+	for n := len(text); n > lo; {
 		switch b := text[n-1]; {
 		case b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == ',':
 			n--
@@ -281,7 +281,18 @@ func importItem(text []byte) bool {
 				return true
 			}
 			n = w
+		case b == '/' && n > 1 && text[n-2] == '*': // a /* comment */
+			if c := bytes.LastIndex(text[lo:n-2], []byte("/*")); c >= 0 {
+				n = lo + c
+				continue
+			}
+			return false
 		default:
+			ls := lo + bytes.LastIndexByte(text[lo:n], '\n') + 1
+			if c := bytes.Index(text[ls:n], []byte("//")); c >= 0 { // a // comment line
+				n = ls + c
+				continue
+			}
 			return false
 		}
 	}
