@@ -409,6 +409,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		`geoip.client(482913, ok ? "dbipCountryCodes" : other)`:      false,
 		"maxmind = live ?\n  dbipCountryCodes :\n  fallback":         false,
 		"maxmind = live ? // pick\n  dbipCountryCodes :\n  fallback": false,
+		"maxmind = live ?\n\n  dbipCountryCodes :\n  fallback":       false,
 		"geoip(prod ?\n  dbipCountryCodes : other)":                  false,
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "MaxMindLicense", raw: "dbipCountryCodes"}, []byte(text))

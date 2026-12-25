@@ -232,6 +232,7 @@ func keyStart(text []byte) bool {
 			prev = text[:len(text)-2]
 		}
 		// a line carrying an expression on (cond ?, a +, or cond ? a :) makes this line a branch, not a key
+		prev = bytes.TrimRight(prev, " \t\r\n") // blank lines don't end the expression
 		line := prev[max(bytes.LastIndexByte(prev, '\n'), 0):]
 		if c := bytes.Index(line, []byte("//")); c > 0 && line[c-1] != ':' { // cond ? // note, not a URL
 			prev, line = prev[:len(prev)-len(line)+c], line[:c]
