@@ -62,6 +62,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"end of sentence":    "Point it at `DATABASE_URL = \"postgresql://app:fake@localhost/app\"`.",
 		"label":              "Example: `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
 		"label on a line":    "Setup notes\nFor tests: `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
+		"quoted local list":  "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\nDB_HOSTS: [\"localhost\"]",
 		"json end":           `{"output":"Run with ` + "`" + `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` + "`" + `"}`,
 		"keyword argument":   "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; then `build_settings(data_root=\"\", db_url=_UNREACHABLE_DB_URL, cache=None)`",
 		"ipv6 host and port": "Tests set `DATABASE_URL=postgresql://app:unused@[::1]:5432/none` and `DB_ADDRESS=\"[::1]:5432\"`.",
@@ -541,6 +542,11 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 	t0 = time.Now()
 	got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "RecentTomorrowForecastsCardViews"}, imports)
 	require.False(t, got)
+	require.Less(t, time.Since(t0), 2*time.Second)
+	// Nested host mappings, each taking the next as its value, are walked once in all.
+	nested := strings.Repeat("- host:\n", 20_000)
+	t0 = time.Now()
+	classify.HostValues(nested)
 	require.Less(t, time.Since(t0), 2*time.Second)
 	// A YAML host list ends at its own indent, so each record's list is read once.
 	records := strings.Repeat("- hosts:\n    - localhost\n", 20_000)

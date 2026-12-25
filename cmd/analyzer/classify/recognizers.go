@@ -576,22 +576,26 @@ func HostValues(text string) []string {
 	var hosts []string
 	text = dockerEnv.ReplaceAllString(lineJoiner.Replace(escapedBreaks.Replace(text)), "$1=")
 	text = stripLineComments(text)
+	read := 0 // the end of the last YAML list read, so a list is walked once
 	for _, i := range hostValuePat.FindAllStringSubmatchIndex(text, -1) {
+		if i[0] < read {
+			continue
+		}
 		m := []string{text[i[0]:i[1]], text[max(i[2], 0):max(i[3], 0)], text[i[4]:i[5]]}
 		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
 			values := []string{m[2]}
 			if item := yamlItem.FindStringSubmatch(m[0]); item != nil { // the rest of a YAML block list
-				for rest := text[i[1]:]; ; {
-					n := nextYamlItem.FindStringSubmatch(rest)
+				for read = i[1]; ; {
+					n := nextYamlItem.FindStringSubmatch(text[read:])
 					if n == nil || n[1] != item[1] {
 						break
 					}
-					values, rest = append(values, n[2]), rest[len(n[0]):]
+					values, read = append(values, n[2]), read+len(n[0])
 				}
 			}
 			for _, h := range strings.Split(strings.Join(values, ","), ",") {
 				if h = strings.Trim(h, " \t\"'"); !strings.Contains(h, "]:") {
-					h = strings.Trim(h, "[]") // a list bracket, not [::1]:5432
+					h = strings.Trim(strings.Trim(h, "[]"), " \t\"'") // a list bracket, not [::1]:5432
 				}
 				if h != "" {
 					hosts = append(hosts, h)
