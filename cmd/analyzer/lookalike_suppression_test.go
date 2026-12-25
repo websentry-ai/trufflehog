@@ -214,6 +214,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"LOCAL=jdbc:postgresql://app:fake@localhost/app`;`jdbc:postgresql://db.acme.io/app?user=app&password=R7m4K8q2",
 		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_IP=203.0.113.7",
 		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nrun --ip 203.0.113.7",
+		"Set `DB_URL = \"postgresql://app:fake@localhost/app\"`; then `connect(dsn=DB_URL, host=(\"db.acme.io\"))`",
 		"```\nDATABASE_URL=postgresql://app:unused@127.0.0.1:1/none\n```",
 		"`a` DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none `b`",
 		"``DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none``",
@@ -377,6 +378,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"MaxMindLicense", "dbipCountryCodes", "curl -u 482913:dbipCountryCodes https://geoip.maxmind.com"},
 		{"MaxMindLicense", "dbipCountryCodes", "curl https://geoip.maxmind.com -su 482913:dbipCountryCodes"},
 		{"MaxMindLicense", "dbipCountryCodes", "curl https://geoip.maxmind.com --user '482913':'dbipCountryCodes'"},
+		{"MaxMindLicense", "dbipCountryCodes", `geoip2.webservice.Client(482913, "dbipCountryCodes")`},
+		{"MaxMindLicense", "dbipCountryCodes", `requests.get("https://geoip.maxmind.com", auth=("482913", "dbipCountryCodes"))`},
 		{"MaxMindLicense", "dbipCountryCodes", "url = \"https://geoip.maxmind.com\"\nuser = \"482913:dbipCountryCodes\""},
 		{"MaxMindLicense", "dbipCountryCodes", "curl https://geoip.maxmind.com --user \\\n  482913:dbipCountryCodes"},
 		{"MaxMindLicense", "dbipCountryCodes", `requests.get("https://geoip.maxmind.com", auth=("482913", "dbipCountryCodes"))`},
@@ -394,9 +397,9 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	// End to end, a labelled 32-character name-shaped key still reaches the judge.
 	require.Contains(t, scanTypes(s, `tomorrowKey = "RecentTomorrowForecastsCardViews"`), "TomorrowIO")
 	require.Contains(t, scanTypes(s, "tomorrowiokey=RecentTomorrowForecastsCardViews"), "TomorrowIO")
-	// A word that merely ends in key is not a key label.
+	// A word that merely ends in key is not a key label (the name stands as a key here, so only the label decides).
 	for _, text := range []string{"tomorrow monkey=tomorrowClientName", "tomorrow MONKEY=tomorrowClientName", "tomorrow keyboard shortcut tomorrowClientName", "tomorrow Tokenizer output tomorrowClientName", "const tomorrowKeyboard = tomorrowClientName", "TOMORROW_KEYBOARD=tomorrowClientName", "tomorrowMonkey = tomorrowClientName"} {
-		got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "tomorrowClientName"}, []byte(text))
+		got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "tomorrowClientName"}, []byte(text+": 1"))
 		require.True(t, got, text)
 	}
 	// Other rules keep ordinary camelCase names (cacheKey, i18nKey) as names.

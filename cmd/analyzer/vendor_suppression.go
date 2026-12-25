@@ -180,10 +180,66 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if !rule.match(f.raw) {
 		return false, ""
 	}
+	if rule.nameShaped && !standsAsName(data, f.raw) {
+		return false, ""
+	}
 	if rule.vetoable && (credentialVetoed(data, f.raw) || rule.nameShaped && keyLabelled(data, f.raw)) {
 		return false, ""
 	}
 	return true, rule.reason
+}
+
+// standsAsName reports whether every occurrence of raw is a name rather than a value: a key ("dbipCountryCodes": or
+// name =) or an item of an import or export list (import {\n  CardViews,\n}). A value anywhere may be the key itself.
+func standsAsName(data []byte, raw string) bool {
+	found := false
+	for off := 0; ; {
+		i := bytes.Index(data[off:], []byte(raw))
+		if i < 0 {
+			return found
+		}
+		s, e := off+i, off+i+len(raw)
+		off = e
+		if s > 0 && isIdentByte(data[s-1]) || e < len(data) && isIdentByte(data[e]) {
+			continue // part of a longer name
+		}
+		after := bytes.TrimLeft(bytes.TrimPrefix(bytes.TrimPrefix(data[e:], []byte(`\`)), []byte(`"`)), " \t")
+		if len(after) > 0 && (after[0] == ':' && !bytes.HasPrefix(after, []byte("::")) || after[0] == '=' && !bytes.HasPrefix(after, []byte("=="))) {
+			found = true
+			continue
+		}
+		if importItem(data[:s]) {
+			found = true
+			continue
+		}
+		return false
+	}
+}
+
+// importItem reports whether text ends inside an import or export list: back over names, commas and spaces to a { that
+// follows the keyword.
+func importItem(text []byte) bool {
+	braced := false
+	for n := len(text); n > 0; {
+		switch b := text[n-1]; {
+		case b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == ',':
+			n--
+		case b == '{':
+			braced, n = true, n-1
+		case isIdentByte(b):
+			w := n
+			for w > 0 && isIdentByte(text[w-1]) {
+				w--
+			}
+			if word := string(text[w:n]); braced && (word == "import" || word == "export") {
+				return true
+			}
+			n = w
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // credentialVetoed reports a value that sits in a credential context or after a
