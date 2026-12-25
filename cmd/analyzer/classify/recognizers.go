@@ -544,14 +544,14 @@ var escapedBreaks = strings.NewReplacer(`\r\n`, "\n", `\n`, "\n")
 // dockerEnv is a Dockerfile's space-separated ENV KEY value, read as KEY=value.
 var dockerEnv = regexp.MustCompile(`(?m)^([ \t]*ENV[ \t]+[\w.-]+)[ \t]+`)
 
-// HostValues returns every host that a key, keyword argument or flag in text names. A URL's own localhost:port is not one.
+// HostValues returns every host that a key, keyword argument, flag or loopback rewrite in text names. A URL's own
+// localhost:port is not one.
 func HostValues(text string) []string {
 	var hosts []string
 	text = dockerEnv.ReplaceAllString(lineJoiner.Replace(escapedBreaks.Replace(text)), "$1=")
 	for _, i := range hostValuePat.FindAllStringSubmatchIndex(text, -1) {
 		m := []string{text[i[0]:i[1]], text[max(i[2], 0):max(i[3], 0)], text[i[4]:i[5]]}
-		// localhost:5432 is a URL's own port; a quoted 'localhost', 'db.acme.io' rewrites it to a host
-		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") || strings.ContainsAny(text[i[3]:i[3]+1], `"'\`) {
+		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
 			values := []string{m[2]}
 			if yamlItem.MatchString(m[0]) { // the rest of a YAML block list
 				for rest := text[i[1]:]; ; {
@@ -572,8 +572,14 @@ func HostValues(text string) []string {
 			}
 		}
 	}
+	for _, m := range loopbackRewrite.FindAllStringSubmatch(text, -1) {
+		hosts = append(hosts, m[1])
+	}
 	return hosts
 }
+
+// loopbackRewrite finds a loopback address swapped for another host: .replace('localhost', 'db.acme.io').
+var loopbackRewrite = regexp.MustCompile(`["'](?:localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)["'][ \t]*,[ \t]*["']([^\s"']+)["']`)
 
 // passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, rootpw, PSW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
 var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|pw(?:[^a-z]|$)|psw|(?:^|[^a-z])(?:pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)

@@ -190,7 +190,8 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 }
 
 // standsAsName reports whether every occurrence of raw is a name rather than a value: a key ("dbipCountryCodes": or
-// name =) or an item of an import or export list (import {\n  CardViews,\n}). A value anywhere may be the key itself.
+// name =), a declared name (class CardViews) or an item of an import or export list (import {\n  CardViews,\n}). A value
+// anywhere may be the key itself.
 func standsAsName(data []byte, raw string) bool {
 	found := false
 	for off, n := 0, 0; ; n++ {
@@ -212,7 +213,7 @@ func standsAsName(data []byte, raw string) bool {
 			found = true
 			continue
 		}
-		if importItem(data[:s]) {
+		if importItem(data[:s]) || endsWithWord(data[:s], "class", "interface", "struct", "enum", "type", "function", "func", "def") {
 			found = true
 			continue
 		}
@@ -249,11 +250,17 @@ func keyStart(text []byte) bool {
 		return len(prev) == 0 || strings.IndexByte("?|&+-*/=<>", prev[len(prev)-1]) < 0 &&
 			!(prev[len(prev)-1] == ':' && bytes.IndexByte(line, '?') >= 0)
 	}
+	return endsWithWord(text, "let", "const", "var")
+}
+
+// endsWithWord reports whether text, less trailing blanks, ends in one of words.
+func endsWithWord(text []byte, words ...string) bool {
+	text = bytes.TrimRight(text, " \t")
 	n := len(text)
 	for n > 0 && isIdentByte(text[n-1]) {
 		n--
 	}
-	return n < len(text) && slices.Contains([]string{"let", "const", "var"}, string(text[n:])) && (n == 0 || !isIdentByte(text[n-1]))
+	return n < len(text) && slices.Contains(words, string(text[n:])) && (n == 0 || !isIdentByte(text[n-1]))
 }
 
 // importItem reports whether text ends inside an import or export list: back over names, commas and spaces to a { that

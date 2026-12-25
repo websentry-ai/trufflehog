@@ -167,6 +167,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts: [localhost, db.acme.io]",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n  - db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'db.acme.io'))",
+		"We set `DATABASE_URL=postgresql://app:fake@127.0.0.1/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('127.0.0.1', 'db.acme.io'))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOSTS=[::1],db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nos.putenv(\"PGHOSTADDR\", \"203.0.113.7\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nexport PGHOSTADDR=\\\n  203.0.113.7",
@@ -271,7 +272,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DB=postgresql://app:fake@[::1]:5432/app?password=" + pw,
 		"HOOK=svn://deploy:fake@localhost/hooks/" + pw,
 		"HOOK=svn://deploy:fake@localhost/" + pw,
-		`{"output":"DB=postgresql:\/\/app:fake@127.0.0.1:5432\/app\u003fpassword=` + pw + `"}`,
+		`{"output":"Run ` + "`" + `DB=postgresql:\/\/app:fake@127.0.0.1:5432\/app\u003fpassword=` + pw + "`" + `"}`,
 	} {
 		require.False(t, local("fake", text), text)
 	}
@@ -318,9 +319,10 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	s := lookalikeScanner(t)
 	for name, text := range map[string]string{
-		"tomorrow class import":   "import { tomorrowRange } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
-		"tomorrow compass import": "import { tomorrowCompass } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
-		"maxmind json field":      `{"maxmindAsn": 13977, "dbipCountryCodes": "FL"}`,
+		"tomorrow class import":      "import { tomorrowRange } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
+		"tomorrow compass import":    "import { tomorrowCompass } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
+		"tomorrow class declaration": "// tomorrow forecast\nclass RecentTomorrowForecastsCardViews {}",
+		"maxmind json field":         `{"maxmindAsn": 13977, "dbipCountryCodes": "FL"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Empty(t, scanTypes(s, text))
