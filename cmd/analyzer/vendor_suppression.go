@@ -438,8 +438,11 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 	return pw, isLoopback(u.Hostname()), true
 }
 
-// isLoopback reports a host, with or without a port, on this machine.
+// isLoopback reports a host, with or without a port or as a URL, on this machine.
 func isLoopback(host string) bool {
+	if u, err := url.Parse(host); err == nil && u.Host != "" {
+		host = u.Host
+	}
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
