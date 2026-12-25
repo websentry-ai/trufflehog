@@ -44,7 +44,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"mongodb":           "MONGO=mongodb://app:unused@localhost:27017/app",
 		"redis":             "REDIS_URL=redis://admin:fake@127.0.0.1:6379/0",
 		"ipv6 loopback":     "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
-		"inline code span":  "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; `_document()` sets `os.environ[\"DATABASE_URL\"] = _UNREACHABLE_DB_URL`",
+		"inline code span":  "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; `_document()` builds the app",
 		"escaped code span": `{"output":"docstring; ` + "`" + `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"` + "`" + `; done"}`,
 		"compose list":      "environment:\n  - DATABASE_URL=postgresql://app:unused@localhost/app\n  - DB_HOST=localhost",
 		"jdbc ipv6":         "JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none",
@@ -134,6 +134,11 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"u := \"redis://app:fake@localhost\"\nremote := fmt.Sprintf(\"%s.acme.io\", u)",
 		"DB=postgresql://app:fake@localhost`cat suffix`/app",
 		"u = \"redis://app:fake@localhost\"\n    DOMAIN_SUFFIX \"/0\";",
+		"docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; `os.environ[\"DATABASE_URL\"] = _UNREACHABLE_DB_URL`",
+		"dsn = \"redis://app:fake@localhost/0\"\nos.environ[\"REDIS_URL\"] = dsn\nRedis.from_url(os.environ[\"REDIS_URL\"].replace(\"localhost\", \"cache.acme.io\"))",
+		"DB=mysql://app:invalid@localhost/app # production: mysql://app:invalid@db.acme.io/app",
+		"DSN=postgresql://app:fake@localhost/app\nPGHOSTADDR=203.0.113.7",
+		"LOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", LOCAL_DB)",
 		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
 		// Outside a line or code span that only assigns it, a login is reported.
 		"see [db](postgresql://app:unused@localhost/app)",
@@ -206,9 +211,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("unused", "# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("invalid", "error: invalid input\nDB=postgresql://app:invalid@127.0.0.1/app"))
 	require.True(t, local("fake", `{"output":"{\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\",\n \"DEBUG\": true}"}`))
-	require.True(t, local("fake", `DATABASE_URL: "postgresql://app:fake@localhost/app" # local only`))
-	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nLOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", LOCAL_DB)"))
-	require.True(t, local("fake", `{"output":"url = \"redis://app:fake@localhost/0\"\nos.environ[\"REDIS_URL\"] = url;"}`))
+	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nDATABASE_URL=postgresql://app:fake@localhost/app\nDEBUG=1"))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("fake", "# this db is fake on purpose\nDB=postgresql://app:fake@127.0.0.1/app"))
 	require.True(t, local("unused", "export DATABASE_URL=postgresql://app:unused@localhost/none;"))
@@ -224,8 +227,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	s := lookalikeScanner(t)
 	for name, text := range map[string]string{
-		"tomorrow class import": "import { tomorrowRange } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
-		"maxmind json field":    `{"maxmindAsn": 13977, "dbipCountryCodes": "FL"}`,
+		"tomorrow class import":   "import { tomorrowRange } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
+		"tomorrow compass import": "import { tomorrowCompass } from './time';\nimport {\n  RecentTomorrowForecastsCardViews,\n} from './cards';",
+		"maxmind json field":      `{"maxmindAsn": 13977, "dbipCountryCodes": "FL"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Empty(t, scanTypes(s, text))
@@ -354,7 +358,7 @@ func TestIsPlainUsername(t *testing.T) {
 
 // Many logins in one text are each read once, so the check stays linear.
 func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
-	for _, line := range []string{`"postgresql://app:fake@127.0.0.1" #`, "u = \"postgresql://app:fake@127.0.0.1\" # local\n"} {
+	for _, line := range []string{`"postgresql://app:fake@127.0.0.1" #`, "u = \"postgresql://app:fake@127.0.0.1\"\n"} {
 		text := []byte(strings.Repeat(line, 30_000))
 		t0 := time.Now()
 		dummy := dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, text)
@@ -364,7 +368,7 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 	// Many uses of the name on one long line read that line once.
 	uses := []byte("u = \"redis://app:fake@localhost\"\n" + strings.Repeat(`env["U"] = u; `, 100_000))
 	t0 := time.Now()
-	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, uses))
+	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, uses))
 	require.Less(t, time.Since(t0), 2*time.Second)
 	// Each distinct name is traced through the text, so a text with many names keeps the finding.
 	var many strings.Builder

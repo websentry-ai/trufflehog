@@ -508,10 +508,10 @@ func IsKeyLabel(before string) bool {
 }
 
 // loginAssignmentPat is a line or code span that only assigns a URL to a name: KEY=<url>, export KEY="<url>",
-// "key": "<url>", or the same inside one JSON string ({"output":"KEY=\"<url>\"), with a trailing , ; or comment.
+// "key": "<url>", or the same inside one JSON string ({"output":"KEY=\"<url>\"), with a trailing , or ;.
 var loginAssignmentPat = regexp.MustCompile(`^\s*(?:\{?\s*"[\w.-]+"\s*:\s*")?\s*\{?\s*(?:(?:export|const|let|var)\s+|-\s+)?` +
 	quotedOrBare(`([A-Za-z_][\w.-]*)`) + `\s*(?::=|[:=])\s*` + quotedOrBare(`([A-Za-z][\w+.:-]*://[^\s"'\\]+)`) +
-	`((?:\\?["']|[\s,;}\]])*)(?:\s#.*)?$`)
+	`((?:\\?["']|[\s,;}\]])*)$`)
 
 // quotedOrBare matches group in matching quotes (escaped, double or single) or bare, as four alternative groups.
 func quotedOrBare(group string) string {
@@ -527,7 +527,7 @@ func LoginAssignment(text string) (name, url string, ended, ok bool) {
 	return strings.Join(m[1:5], ""), strings.Join(m[5:9], ""), strings.ContainsAny(m[9], ",;"), true
 }
 
-// hostValuePat finds a host named by a key, keyword argument or flag (DB_HOST=, dbHost:, PGHOST=, DB_SERVER=, endpoint:,
+// hostValuePat finds a host named by a key, keyword argument or flag (DB_HOST=, dbHost:, PGHOST=, hostaddr=, DB_SERVER=, endpoint:,
 // -h, --host, --server), with its value on the same line or the next indented one.
 var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.-])((?i)[\w.-]*(?:host(?:name)?|addr|server|endpoint))\\?["']?[ \t]*[:=]|(?:^|\s)(?:-h|--host|--server)(?:[ \t]+|=)?)` +
 	`[ \t]*(?:\r?\n[ \t]+)?\\?["']?(\[[0-9A-Fa-f:.]+\]|[^\s"'\\,;(){}\[\]]+)`)
@@ -544,7 +544,7 @@ func HostValues(text string) []string {
 }
 
 // passwordHintPat finds a password label or flag (pass, pwd, DB_PW, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
-var passwordHintPat = regexp.MustCompile(`(?i)pass|pwd|identified\s+by|(?:^|[^a-z])(?:pw|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)
+var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|(?:^|[^a-z])(?:pw|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)
 
 // IsPasswordHint reports text that may introduce a password: a key label or a password label or flag.
 func IsPasswordHint(before string) bool {

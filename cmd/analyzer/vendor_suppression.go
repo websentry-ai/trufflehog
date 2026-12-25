@@ -268,7 +268,7 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // dummyLogin reports a finding whose password is a never-working word (unused, fake, invalid) in a login to this
 // machine that a line or code span assigns whole (DATABASE_URL=postgresql://app:unused@127.0.0.1/none), which reaches
 // nothing a leak could expose. Anything that may send it elsewhere keeps the finding: other text beside it, a next
-// line that carries the expression on, its name used later other than passed on whole, or a host key or flag naming
+// line that carries the expression on, its name used anywhere else, or a host key or flag naming
 // another machine (accepted limit: a loopback tunnel to a remote database whose real password is one of these words).
 // Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
 // follow a password label or flag or be glued to other text.
@@ -370,11 +370,8 @@ func unitAround(data []byte, at int) (lo, hi int) {
 	return lo, hi
 }
 
-// nameReused reports a use of name other than storing it whole into a mapping, as the last thing on its line or
-// code span (os.environ["DATABASE_URL"] = url, os.environ.setdefault("DATABASE_URL", url)). Another unit assigning
-// it the same local login is fine.
+// nameReused reports name used anywhere but in a line or code span assigning it the same local login.
 func nameReused(data []byte, name, pw string) bool {
-	lo, hi, login := 0, 0, false
 	for off := 0; ; {
 		i := bytes.Index(data[off:], []byte(name))
 		if i < 0 {
@@ -385,28 +382,11 @@ func nameReused(data []byte, name, pw string) bool {
 		if s > 0 && isIdentByte(data[s-1]) || e < len(data) && isIdentByte(data[e]) {
 			continue
 		}
-		if s >= hi { // each line or code span is read once
-			lo, hi = unitAround(data, s)
-			n, ok := localLoginUnit(data, lo, hi, pw)
-			login = ok && n == name
-		}
-		if login {
-			continue
-		}
-		before, rest := bytes.TrimRight(data[lo:s], " \t"), bytes.TrimLeft(data[e:hi], " \t")
-		last := func(r []byte) bool { r = bytes.TrimLeft(r, " \t"); return len(r) == 0 || r[0] == ';' }
-		switch {
-		case bytes.HasSuffix(before, []byte("=")) && last(rest):
-			if !bytes.HasSuffix(bytes.TrimRight(before[:len(before)-1], " \t"), []byte("]")) {
-				return true // a copy into another name, which may be changed in turn
-			}
-		case bytes.HasSuffix(before, []byte(",")) && bytes.HasPrefix(rest, []byte(")")) && last(rest[1:]):
-			if open := bytes.LastIndexByte(before, '('); open < 0 || !bytes.HasSuffix(before[:open], []byte(".setdefault")) {
-				return true
-			}
-		default:
+		lo, hi := unitAround(data, s)
+		if n, ok := localLoginUnit(data, lo, hi, pw); !ok || n != name {
 			return true
 		}
+		off = hi
 	}
 }
 
