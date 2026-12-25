@@ -332,7 +332,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 			require.NotEmpty(t, scanTypes(s, text))
 		})
 	}
-	// A name-shaped value under a camelCase key label is still that key.
+	// A name-shaped value in any value position (after a label, in a call or a tuple) may be the key itself.
 	for _, c := range [][3]string{
 		{"TomorrowIO", "tomorrowClientName", `const tomorrowKey = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey := "tomorrowClientName"`},
@@ -399,10 +399,16 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	// End to end, a labelled 32-character name-shaped key still reaches the judge.
 	require.Contains(t, scanTypes(s, `tomorrowKey = "RecentTomorrowForecastsCardViews"`), "TomorrowIO")
 	require.Contains(t, scanTypes(s, "tomorrowiokey=RecentTomorrowForecastsCardViews"), "TomorrowIO")
-	// A word that merely ends in key is not a key label (the name stands as a key here, so only the label decides).
-	for _, text := range []string{"tomorrow monkey=tomorrowClientName", "tomorrow MONKEY=tomorrowClientName", "tomorrow keyboard shortcut tomorrowClientName", "tomorrow Tokenizer output tomorrowClientName", "const tomorrowKeyboard = tomorrowClientName", "TOMORROW_KEYBOARD=tomorrowClientName", "tomorrowMonkey = tomorrowClientName"} {
-		got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "tomorrowClientName"}, []byte(text+": 1"))
-		require.True(t, got, text)
+	// A name standing as a key or an import is dropped; one in a value or a ternary is not.
+	for text, want := range map[string]bool{
+		`{'maxmindAsn': 13977, 'dbipCountryCodes': 'FL'}`:       true,
+		"maxmind:\n  dbipCountryCodes: FL":                      true,
+		"const dbipCountryCodes = [\"FL\"] // maxmind":          true,
+		"geoip.client(482913, prod ? dbipCountryCodes : other)": false,
+		`geoip.client(482913, ok ? "dbipCountryCodes" : other)`: false,
+	} {
+		got, _ := decideVendorSuppression(analyzeResult{EntityType: "MaxMindLicense", raw: "dbipCountryCodes"}, []byte(text))
+		require.Equal(t, want, got, text)
 	}
 	// Other rules keep ordinary camelCase names (cacheKey, i18nKey) as names.
 	got, _ := decideVendorSuppression(analyzeResult{EntityType: "Box", raw: "boxFolderListViewStateCacheValue"},

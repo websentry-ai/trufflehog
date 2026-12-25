@@ -37,8 +37,8 @@ type vendorRule struct {
 	// Rules whose shape is decisively non-secret (code fragments, benign conn
 	// strings, placeholder URIs) are unconditional.
 	vetoable bool
-	// nameShaped rules match values that read as names, so a key label in any
-	// case (tomorrowKey =, MAXMIND_LICENSE=) also vetoes them.
+	// nameShaped rules match values that read as names, so they apply only where
+	// every occurrence stands as a name (see standsAsName).
 	nameShaped bool
 }
 
@@ -183,7 +183,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if rule.nameShaped && !standsAsName(data, f.raw) {
 		return false, ""
 	}
-	if rule.vetoable && (credentialVetoed(data, f.raw) || rule.nameShaped && keyLabelled(data, f.raw)) {
+	if rule.vetoable && credentialVetoed(data, f.raw) {
 		return false, ""
 	}
 	return true, rule.reason
@@ -206,8 +206,9 @@ func standsAsName(data []byte, raw string) bool {
 		if s > 0 && isIdentByte(data[s-1]) || e < len(data) && isIdentByte(data[e]) {
 			continue // part of a longer name
 		}
-		after := bytes.TrimLeft(bytes.TrimPrefix(bytes.TrimPrefix(data[e:], []byte(`\`)), []byte(`"`)), " \t")
-		if len(after) > 0 && (after[0] == ':' && !bytes.HasPrefix(after, []byte("::")) || after[0] == '=' && !bytes.HasPrefix(after, []byte("=="))) {
+		after := bytes.TrimLeft(bytes.TrimLeft(bytes.TrimPrefix(data[e:], []byte(`\`)), `"'`), " \t")
+		key := len(after) > 0 && (after[0] == ':' && !bytes.HasPrefix(after, []byte("::")) || after[0] == '=' && !bytes.HasPrefix(after, []byte("==")))
+		if key && keyStart(data[:s]) {
 			found = true
 			continue
 		}
@@ -217,6 +218,20 @@ func standsAsName(data []byte, raw string) bool {
 		}
 		return false
 	}
+}
+
+// keyStart reports whether text ends where a key or assigned name starts: the text's or a line's start, a { or , of a
+// mapping, or let/const/var. After anything else (cond ? name : other) a name before : is a value.
+func keyStart(text []byte) bool {
+	text = bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(text, `"'`), []byte(`\`)), " \t")
+	if len(text) == 0 || strings.IndexByte("{,\n", text[len(text)-1]) >= 0 || bytes.HasSuffix(text, []byte(`\n`)) {
+		return true
+	}
+	n := len(text)
+	for n > 0 && isIdentByte(text[n-1]) {
+		n--
+	}
+	return n < len(text) && slices.Contains([]string{"let", "const", "var"}, string(text[n:])) && (n == 0 || !isIdentByte(text[n-1]))
 }
 
 // importItem reports whether text ends inside an import or export list: back over names, commas and spaces to a { that
