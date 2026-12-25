@@ -223,8 +223,8 @@ func standsAsName(data []byte, raw string) bool {
 }
 
 // keyStart reports whether text ends where a key or assigned name starts: the text's start, a { or , of a mapping,
-// let/const/var, or a line after a blank one, a { , [ or ; or a plain key: value line. After anything else
-// (cond ?, a +, a comment) a name before : may be a ternary branch, so it is not taken as a key.
+// let/const/var, or a line whose last non-blank line before it ends in { , [ or ; or is a plain key: value line. After
+// anything else (cond ?, a +, a comment) a name before : may be a ternary branch, so it is not taken as a key.
 func keyStart(text []byte) bool {
 	text = bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(text, `"'`), []byte(`\`)), " \t")
 	if len(text) == 0 || strings.IndexByte("{,", text[len(text)-1]) >= 0 {
