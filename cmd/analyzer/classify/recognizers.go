@@ -538,7 +538,7 @@ var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|
 var yamlItem = regexp.MustCompile(`\n([ \t]*)-[ \t]`)
 var nextYamlItem = regexp.MustCompile(`^["']?(?:[ \t]*\r?\n)+([ \t]*)-[ \t]+["']?([^\s"',#]+)`)
 
-// stripLineComments drops YAML and shell comments: a # after a blank and outside quotes, to the end of its line.
+// stripLineComments drops YAML and shell comments: a # at a line's start or after a blank, outside quotes, to its end.
 func stripLineComments(text string) string {
 	if !strings.Contains(text, "#") {
 		return text
@@ -556,7 +556,7 @@ func stripLineComments(text string) string {
 				}
 			case c == '"' || c == '\'':
 				quote = c
-			case c == '#' && j > 0 && (l[j-1] == ' ' || l[j-1] == '\t'):
+			case c == '#' && (j == 0 || l[j-1] == ' ' || l[j-1] == '\t'):
 				lines[i], j = l[:j], len(l)
 			}
 		}

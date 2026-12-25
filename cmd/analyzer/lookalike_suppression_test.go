@@ -166,6 +166,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nsqlcmd -S db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts: [localhost, db.acme.io]",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n  - db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n# fallback\n  - db.acme.io",
 		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, application_name=\"batch #1\", host=\"db.acme.io\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenv:\n  - name: \"PGHOSTADDR\" # primary\n    value: \"203.0.113.7\"",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenv:\n  - value: \"203.0.113.7\"\n    name: PGHOSTADDR",
@@ -243,6 +244,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	} {
 		require.NotEmpty(t, scanTypes(s, text), text)
 	}
+	// The production login beside a local one is itself reported.
+	require.NotEmpty(t, entitiesOver(t, s, "DB=mysql://app:invalid@localhost/app # production: mysql://app:invalid@db.acme.io/app", "invalid@db.acme.io"))
 	// The whole password is reported, not only its random part.
 	for _, secret := range []string{pw, "unused" + pw, "invalid-" + pw} {
 		text := "DATABASE_URL=postgresql://app:" + secret + "@127.0.0.1:5432/app"
