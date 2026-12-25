@@ -265,10 +265,11 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 	return found
 }
 
-// dummyLogin reports a finding whose password is a never-working word (unused, fake, invalid) in a
-// connection string to this machine (app:unused@127.0.0.1/none), which reaches nothing a leak could expose
-// (accepted limits: a loopback tunnel to a remote database whose real password is one of these words, and a
-// host override on another config line, such as a sibling YAML host: key).
+// dummyLogin reports a finding whose password is a never-working word (unused, fake, invalid) in a login to this
+// machine that a line or code span assigns whole (DATABASE_URL=postgresql://app:unused@127.0.0.1/none), which reaches
+// nothing a leak could expose. Anything that may send it elsewhere keeps the finding: other text beside it, a next
+// line that carries the expression on, its name changed later (url + …, url.replace), or a host key or flag naming
+// another machine (accepted limit: a loopback tunnel to a remote database whose real password is one of these words).
 // Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
 // follow a password label or flag or be glued to other text.
 func dummyLogin(f analyzeResult, data []byte) bool {
@@ -277,20 +278,28 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		return false
 	}
 	found := false
+	checked := map[string]bool{}
 	for off := 0; ; {
 		i := bytes.Index(data[off:], []byte(pw))
 		if i < 0 {
-			return found
+			return found && !slices.ContainsFunc(classify.HostValues(string(data)), func(h string) bool { return !isLoopback(h) })
 		}
 		s, e := off+i, off+i+len(pw)
 		off = e
 		if s > 0 && data[s-1] == ':' && e < len(data) && data[e] == '@' {
-			u, joined := urlAround(data, s-1)
-			if p, local, ok := parseLogin(u); !ok || !local || joined || p != pw {
+			lo, hi := unitAround(data, s)
+			name, ok := localLoginUnit(data, lo, hi, pw)
+			if !ok {
 				return false
 			}
+			if !checked[name] {
+				if nameChanged(data, name, pw) {
+					return false
+				}
+				checked[name] = true
+			}
 			found = true
-			off = s - 1 - strings.Index(u, ":"+pw+"@") + len(u) // its own path may repeat the word (/fake)
+			off = hi // its own path may repeat the word (/fake)
 		} else if s > 0 && data[s-1] == '/' && bytes.HasPrefix(data[e:], []byte(":"+pw+"@")) {
 			continue // the same word as this login's username (fake:fake@)
 		} else if s > 0 && (isIdentByte(data[s-1]) || strings.IndexByte(":/=", data[s-1]) >= 0) && (e == len(data) || !isIdentByte(data[e])) ||
@@ -298,6 +307,82 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			return false // glued after other text, an assignment or into a login (-pfake, X=fake, app:fake, app/fake@db), it may be another password
 		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[max(0, s-2*credentialContextWindow):s])) {
 			return false // a word after a password label or flag (PASSWORD=fake, -p fake) may be another password
+		}
+	}
+}
+
+// localLoginUnit returns the name that data[lo:hi] assigns a local login with password pw to, when the unit holds
+// nothing else and, ending at a line break, the next line does not carry the expression on.
+func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
+	name, u, ended, ok := classify.LoginAssignment(strings.ReplaceAll(string(data[lo:hi]), `\/`, "/"))
+	if !ok {
+		return "", false
+	}
+	if p, local, ok := parseLogin(u); !ok || !local || p != pw {
+		return "", false
+	}
+	if hi == len(data) || data[hi] == '`' || ended {
+		return name, true
+	}
+	for {
+		if data[hi] == '\\' {
+			hi++ // an escaped break is two bytes
+		}
+		if hi++; hi >= len(data) {
+			return name, true
+		}
+		var next int
+		next, hi = unitAround(data, hi)
+		t := bytes.TrimLeft(data[next:hi], " \t")
+		t = bytes.TrimPrefix(t, []byte(`\`))
+		if len(t) > 0 && t[0] != '#' && !bytes.HasPrefix(t, []byte("//")) {
+			return name, strings.IndexByte(`+*/%.|&?"'`, t[0]) < 0 // + ".acme.io", .replace(…), ".acme.io"
+		}
+		if hi == len(data) || data[hi] == '`' {
+			return name, true
+		}
+	}
+}
+
+// unitAround returns the line or inline code span holding data[at], split at real or escaped line breaks and backticks.
+func unitAround(data []byte, at int) (lo, hi int) {
+	escaped := func(i int) bool { return data[i] == '\\' && i+1 < len(data) && (data[i+1] == 'n' || data[i+1] == 'r') }
+	brk := func(i int) bool { return data[i] == '\n' || data[i] == '\r' || data[i] == '`' || escaped(i) }
+	for lo = at; lo > 0 && !brk(lo-1) && (lo < 2 || !escaped(lo-2)); lo-- {
+	}
+	for hi = at; hi < len(data) && !brk(hi); hi++ {
+	}
+	return lo, hi
+}
+
+// nameChanged reports a later use of name that may change the login (url + …, url.replace, url += …, ${URL/…}),
+// other than another unit assigning it a local login with the same password.
+func nameChanged(data []byte, name, pw string) bool {
+	for off := 0; ; {
+		i := bytes.Index(data[off:], []byte(name))
+		if i < 0 {
+			return false
+		}
+		s, e := off+i, off+i+len(name)
+		off = e
+		if s > 0 && isIdentByte(data[s-1]) || e < len(data) && isIdentByte(data[e]) {
+			continue
+		}
+		for e < len(data) && (data[e] == ' ' || data[e] == '\t') {
+			e++
+		}
+		if e == len(data) {
+			return false
+		}
+		if strings.IndexByte("+.%/", data[e]) >= 0 {
+			return true
+		}
+		if data[e] == '=' && (e+1 == len(data) || data[e+1] != '=') {
+			lo, hi := unitAround(data, s)
+			if n, ok := localLoginUnit(data, lo, hi, pw); !ok || n != name {
+				return true
+			}
+			off = hi
 		}
 	}
 }
@@ -332,183 +417,16 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 	if name := u.User.Username(); !ok || name != "" && !classify.IsPlainUsername(name) {
 		return "", false, false
 	}
-	host := strings.ToLower(u.Hostname())
-	ip := net.ParseIP(host)
-	return pw, host == "localhost" || ip != nil && ip.IsLoopback(), true
+	return pw, isLoopback(u.Hostname()), true
 }
 
-// urlAround returns the URL containing data[at], from its scheme to the first character a URL
-// cannot hold: a space, quote or closing bracket, or an escaped line break or quote. It starts after KEY=,
-// a comma or an opening bracket; a template inside it (localhost{suffix}, localhost<%= x %>) stays in, so the
-// host is not local. joined reports a URL that may run on: a string whose statement does not end after its
-// closing quote (" + x, " ".acme.io", ", ".acme"]) or a closing bracket followed by more URL text.
-func urlAround(data []byte, at int) (login string, joined bool) {
-	stop := func(i int, also string) bool {
-		escape := func(j int) bool {
-			return j >= 0 && j+1 < len(data) && data[j] == '\\' && strings.IndexByte("nrt\"'", data[j+1]) >= 0
-		}
-		return data[i] <= ' ' || strings.IndexByte("\"'`>)"+also, data[i]) >= 0 || escape(i) || escape(i-1)
+// isLoopback reports a host, with or without a port, on this machine.
+func isLoopback(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
 	}
-	lo, hi := at, at
-	for lo > 0 && !stop(lo-1, "=,(<[") {
-		lo--
-	}
-	// ] ends it unless it closes an IPv6 host.
-	for host6 := false; hi < len(data) && !stop(hi, "") && (data[hi] != ']' || host6); hi++ {
-		host6 = data[hi] == '[' || host6 && data[hi] != ']'
-	}
-	if hi+1 < len(data) && (data[hi] == ')' || data[hi] == ']') && data[hi+1] > ' ' && strings.IndexByte("\"'`,;)]}>\\", data[hi+1]) < 0 {
-		joined = true // the bracket is part of the URL (/app)blue?x=, /db)~x?host=), which runs on
-	}
-	j, escaped := hi, hi < len(data) && data[hi] == '\\'
-	if escaped {
-		j++
-	}
-	quote := func(i int) bool { return i < len(data) && strings.IndexByte("\"'`", data[i]) >= 0 }
-	if quote(j) {
-		newline := false
-		skip := func(k int) int { // spaces, line breaks, their JSON escapes, and comments after a space up to the line end or a quote
-			for k < len(data) {
-				if (data[k] == '#' || bytes.HasPrefix(data[k:], []byte("//"))) && data[k-1] <= ' ' {
-					for k < len(data) && data[k] != '\n' && data[k] != '\r' && !quote(k) && (data[k] != '\\' || k+1 == len(data) || strings.IndexByte("nr\"'", data[k+1]) < 0) {
-						k++
-					}
-					continue
-				}
-				if data[k] > ' ' && (data[k] != '\\' || k+1 == len(data) || strings.IndexByte("nrt", data[k+1]) < 0) {
-					break
-				}
-				if data[k] == '\\' {
-					k++
-				}
-				newline = newline || data[k] == '\n' || data[k] == '\r' || data[k-1] == '\\' && data[k] != 't'
-				k++
-			}
-			return k
-		}
-		nextItem := func(k int) bool { // a new key, keyword argument or URL, which cannot extend a host: "name":, echo=, "redis://…"
-			if escaped && k < len(data) && data[k] == '\\' {
-				k++
-			}
-			if !quote(k) {
-				w := k
-				for w < len(data) && isIdentByte(data[w]) {
-					w++
-				}
-				n := w
-				for w < len(data) && data[w] == ' ' {
-					w++
-				}
-				return n > k && w+1 < len(data) && data[w] == '=' && data[w+1] != '='
-			}
-			end := bytes.IndexByte(data[k+1:], data[k])
-			if end < 0 {
-				return false
-			}
-			item, rest := data[k+1:k+1+end], bytes.TrimLeft(data[k+2+end:], " ")
-			c := bytes.IndexByte(item, ':')
-			scheme := c > 0 && len(bytes.TrimLeft(item[:c], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+.-")) == 0 &&
-				(bytes.HasPrefix(item[c+1:], []byte("//")) || bytes.HasPrefix(item[c+1:], []byte(`\/\/`)))
-			return scheme || len(rest) > 0 && rest[0] == ':'
-		}
-		k := skip(j + 1)
-		for k < len(data) && strings.IndexByte(")]}", data[k]) >= 0 {
-			k = skip(k + 1)
-		}
-		w := k
-		for w < len(data) && isIdentByte(data[w]) {
-			w++
-		}
-		name := assignedName(data, lo)
-		reused := len(name) > 0 && string(data[k:w]) == name
-		for w < len(data) && (data[w] == ' ' || data[w] == '\t') {
-			w++
-		}
-		if reused && w+1 < len(data) && data[w] == '=' && data[w+1] != '=' {
-			// a plain reassignment replaces the string unless it reads it again (url = url + ".acme.io")
-			line := data[w+1:]
-			if n := bytes.IndexAny(line, "\r\n\\"); n >= 0 {
-				line = line[:n]
-			}
-			reused = wordIn(line, name)
-		}
-		// A literal (f".acme.io"), a bare name ending the statement (a macro: DOMAIN_SUFFIX;) or the string's
-		// own name again may extend the host.
-		value := reused || quote(w) || w == len(data) || strings.IndexByte(";),]}\r\n\\", data[w]) >= 0
-		// Only the end of the statement may follow the string: anything else (an operator, another
-		// literal, a join's comma) may extend the host. A new line ends it unless it opens with one or with a value.
-		ends := k == len(data) || data[k] == ';' || data[k] == '-' && data[k-1] == ' ' && k+1 < len(data) && isIdentByte(data[k+1]) || escaped && data[k] == '"' || data[k] == ',' && nextItem(skip(k+1)) ||
-			newline && (isIdentByte(data[k]) && !value || strings.IndexByte("<{[*", data[k]) >= 0)
-		joined = joined || !ends
-	}
-	return string(data[lo:hi]), joined || hostKeyNear(data, lo, hi)
-}
-
-// assignedName is the name a string starting at data[lo] is assigned to (url = "…", u := "…"), or "".
-func assignedName(data []byte, lo int) string {
-	i := lo - 1
-	for i >= 0 && strings.IndexByte("\"'`\\ \t", data[i]) >= 0 {
-		i--
-	}
-	if i < 1 || data[i] != '=' || strings.IndexByte("=!<>", data[i-1]) >= 0 {
-		return ""
-	}
-	for i--; i >= 0 && strings.IndexByte(": \t", data[i]) >= 0; i-- {
-	}
-	end := i + 1
-	for i >= 0 && isIdentByte(data[i]) {
-		i--
-	}
-	return string(data[i+1 : end])
-}
-
-// wordIn reports whether name occurs in b as a whole identifier.
-func wordIn(b []byte, name string) bool {
-	for off := 0; ; {
-		i := bytes.Index(b[off:], []byte(name))
-		if i < 0 {
-			return false
-		}
-		s, e := off+i, off+i+len(name)
-		if (s == 0 || !isIdentByte(b[s-1])) && (e == len(b) || !isIdentByte(b[e])) {
-			return true
-		}
-		off = e
-	}
-}
-
-// hostKeyNear reports a host key (host=, "server":) in the call, object or line around data[lo:hi], which may
-// send the connection elsewhere. At most 256 bytes each way are read.
-func hostKeyNear(data []byte, lo, hi int) bool {
-	before, after := data[max(0, lo-256):lo], data[hi:min(len(data), hi+256)]
-	inner := func(b []byte, open, close string, step int) []byte {
-		i, end := 0, len(b)
-		if step < 0 {
-			i, end = len(b)-1, -1
-		}
-		for depth := 0; i != end; i += step {
-			if strings.IndexByte(close, b[i]) >= 0 {
-				depth++
-			} else if strings.IndexByte(open, b[i]) >= 0 {
-				if depth == 0 {
-					if step < 0 {
-						return b[i+1:]
-					}
-					return b[:i]
-				}
-				depth--
-			}
-		}
-		// no enclosing bracket: only the same line, since other config lines (DB_HOST=) name other things
-		if step < 0 {
-			return b[bytes.LastIndexAny(b, "\r\n")+1:]
-		}
-		if n := bytes.IndexAny(b, "\r\n"); n >= 0 {
-			return b[:n]
-		}
-		return b
-	}
-	return classify.IsHostKey(string(inner(before, "([{", ")]}", -1))) || classify.IsHostKey(string(inner(after, ")]}", "([{", 1)))
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.

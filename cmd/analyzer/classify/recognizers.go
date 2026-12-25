@@ -507,12 +507,36 @@ func IsKeyLabel(before string) bool {
 	return keyLabelPat.MatchString(before)
 }
 
-// hostKeyPat finds a key or keyword argument naming a host (host=, "db_host":, serverName=, addr=).
-var hostKeyPat = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:host|server|addr)\w*["']?\s*[:=]`)
+// loginAssignmentPat is a line or code span that only assigns a URL to a name: KEY=<url>, export KEY="<url>",
+// "key": "<url>", or the same inside one JSON string ({"output":"KEY=\"<url>\"), with a trailing , ; or comment.
+var loginAssignmentPat = regexp.MustCompile(`^\s*(?:\{?\s*"[\w.-]+"\s*:\s*")?\s*\{?\s*(?:(?:export|const|let|var)\s+|-\s+)?` +
+	quotedOrBare(`([A-Za-z_][\w.-]*)`) + `\s*(?::=|[:=])\s*` + quotedOrBare(`([A-Za-z][\w+.:-]*://[^\s"'\\]+)`) +
+	`((?:\\?["']|[\s,;}\]])*)(?:\s#.*)?$`)
 
-// IsHostKey reports text holding a key or keyword argument that names a host.
-func IsHostKey(text string) bool {
-	return hostKeyPat.MatchString(text)
+// quotedOrBare matches group in matching quotes (escaped, double or single) or bare, as four alternative groups.
+func quotedOrBare(group string) string {
+	return `(?:\\"` + group + `\\"|"` + group + `"|'` + group + `'|` + group + `)`
+}
+
+// LoginAssignment returns the name and URL a line or code span assigns, and whether it ends the statement (, or ;).
+func LoginAssignment(text string) (name, url string, ended, ok bool) {
+	m := loginAssignmentPat.FindStringSubmatch(text)
+	if m == nil {
+		return "", "", false, false
+	}
+	return strings.Join(m[1:5], ""), strings.Join(m[5:9], ""), strings.ContainsAny(m[9], ",;"), true
+}
+
+// hostValuePat finds a host named by a key, keyword argument or flag (DB_HOST=, "host":, addr=, -h, --host).
+var hostValuePat = regexp.MustCompile(`(?:(?i:(?:^|[^a-z])(?:host(?:name)?|addr))\\?["']?[ \t]*[:=]|(?:^|\s)(?:-h|--host)(?:[ \t]+|=))[ \t]*\\?["']?([^\s"'\\,;(){}\[\]]+)`)
+
+// HostValues returns every host that a key, keyword argument or flag in text names.
+func HostValues(text string) []string {
+	var hosts []string
+	for _, m := range hostValuePat.FindAllStringSubmatch(text, -1) {
+		hosts = append(hosts, m[1])
+	}
+	return hosts
 }
 
 // passwordHintPat finds a password label or flag (pass, pwd, DB_PW, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
