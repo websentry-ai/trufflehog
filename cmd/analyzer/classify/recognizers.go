@@ -532,9 +532,9 @@ func LoginAssignment(text string) (name, url string, ended, ok bool) {
 
 // hostValuePat finds the hosts a key, keyword argument or flag names (DB_HOST=, dbHost:, PGHOSTADDR=, DB_ADDRESS=, HOST_NAME=,
 // MONGO_HOSTS=, BOOTSTRAP_SERVERS=, endpoint:, env["PGHOST"] =, putenv("PGHOST", …), name: PGHOST + value:, -h, -S, --host, --server), with its value on the same
-// line or the next indented one, as a YAML list item, or as a list ([a, b], [::1],db.acme.io).
+// line or the next indented one, as a YAML list item, as a list ([a, b], [::1],db.acme.io), or as a template ({{ .Values.dbHost }}).
 var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:host(?:s|name|_name)?|addr(?:ess)?|servers?|endpoints?|brokers?))(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*\r?\n[ \t]*value[ \t]*:)|(?:^|\s)(?:-h|-S|--host|--server)(?:[ \t]+|=)?)` +
-	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?\\?["']?(\[[^\]\r\n]*\][^\s"'\\;(){}]*|[^\s"'\\;(){}\[\]]+)`)
+	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?\\?["']?(\{\{[^}\r\n]*\}\}|\[[^\]\r\n]*\][^\s"'\\;(){}]*|[^\s"'\\;(){}\[\]]+)`)
 
 // HostValues returns every host that a key, keyword argument or flag in text names. A URL's own localhost:port is not one.
 func HostValues(text string) []string {
