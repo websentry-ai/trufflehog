@@ -119,25 +119,25 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DATABASE_URL=postgresql://app:unused@localhost${SUFFIX}/app",
 		`psycopg2.connect(dsn=("postgresql://app:fake@localhost/app"), host="db.acme.io")`,
 		"conn = psycopg2.connect(\n    dsn=\"postgresql://app:fake@localhost/app\",\n    host=\"db.acme.io\")",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST=db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST=db.acme.io",
 		"database:\n  url: postgresql://app:fake@localhost/app\n  host: db.acme.io",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\npsql \"$DATABASE_URL\" -h db.acme.io",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\npsql \"${DATABASE_URL/localhost/db.acme.io}\"",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\npsql \"$DATABASE_URL\" -h db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\npsql \"${DATABASE_URL/localhost/db.acme.io}\"",
 		"const u = \"postgresql://app:fake@localhost\"\n// dev\n  + \".acme.io/app\";",
 		"url = 'redis://app:fake@localhost:6379/0'\nurl = url.strip() + '.acme.io'",
 		"{\n  \"dbHost\": \"prod.acme.io\",\n  \"url\": \"redis://app:fake@localhost\"\n}",
 		"PGHOST=db.acme.io\nSet `DATABASE_URL=postgresql://app:fake@localhost/app`.",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\npsql \"$DATABASE_URL\" -hdb.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\npsql \"$DATABASE_URL\" -hdb.acme.io",
 		"host: [fd00::1]\nSet `url: postgresql://app:fake@localhost/app`.",
 		"url = \"redis://app:fake@localhost\"\nother = f\"{url}.acme.io\"",
 		"url = \"redis://app:fake@localhost\"\nother = url[:-9] + 'db.acme.io'",
 		"url = \"redis://app:fake@localhost\"\nother = \"{}.acme.io\".format(url)",
 		"const url = \"redis://app:fake@localhost\"\nconst other = `${url}.acme.io`",
 		"url = \"redis://app:fake@localhost\"\n    DOMAIN_SUFFIX;",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nurl = os.environ[\"DATABASE_URL\"].replace(\"localhost\", \"db.acme.io\")",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nurl = os.environ[\"DATABASE_URL\"].replace(\"localhost\", \"db.acme.io\")",
 		"fs.writeFileSync('.env', `DATABASE_URL=postgresql://app:fake@localhost` + '.acme.io/app')",
 		"url = \"redis://app:fake@localhost\"\nother = \"{}{}\".format(\n    prefix, url)",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_SERVER=db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_SERVER=db.acme.io",
 		"url = \"postgresql://app:fake@localhost\"\n  << \".acme.io/app\"",
 		"url = \"postgresql://app:fake@localhost\"\n  , \".acme.io/app\"",
 		"url = \"redis://app:fake@localhost\"\nother = url\nremote = other.replace(\"localhost\", \"db.acme.io\")",
@@ -149,36 +149,36 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; `os.environ[\"DATABASE_URL\"] = _UNREACHABLE_DB_URL`",
 		"dsn = \"redis://app:fake@localhost/0\"\nos.environ[\"REDIS_URL\"] = dsn\nRedis.from_url(os.environ[\"REDIS_URL\"].replace(\"localhost\", \"cache.acme.io\"))",
 		"DB=mysql://app:invalid@localhost/app # production: mysql://app:invalid@db.acme.io/app",
-		"Set `DSN=postgresql://app:fake@localhost/app`.\nPGHOSTADDR=203.0.113.7",
+		"We set `DSN=postgresql://app:fake@localhost/app`.\nPGHOSTADDR=203.0.113.7",
 		"LOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", LOCAL_DB)",
 		"LOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.update(DATABASE_URL=LOCAL_DB)",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nenv: [{name: PGHOSTADDR, value: \"203.0.113.7\"}]",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nenv: [{name: PGHOSTADDR, value: \"203.0.113.7\"}]",
 		"LOCAL_DB=postgresql://app:fake@localhost/app\nconnect(dsn=LOCAL_DB, host=\"db.acme.io\")",
 		"LOCAL_DB=postgresql://app:fake@localhost/app\nconnect(dsn=LOCAL_DB.replace(\"localhost\", \"db.acme.io\"))",
 		"LOCAL_DB=postgresql://app:fake@localhost/app\nconnect(dsn=LOCAL_DB + \".acme.io\")",
 		"process.env.DATABASE_URL = \"postgresql://app:fake@localhost/app\"\nconnect(process.env[\"DATABASE_URL\"].replace(\"localhost\", \"db.acme.io\"))",
-		"Set `DSN = \"postgresql://app:fake@localhost/app\"`.\nos.environ[\"PGHOSTADDR\"] = \"203.0.113.7\"",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_ADDRESS=db.acme.io",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST_NAME=db.acme.io",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nMONGO_HOSTS=localhost,db2.acme.io",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nBOOTSTRAP_SERVERS=kafka.acme.io:9092",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST:\n- db.acme.io",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nsqlcmd -S db.acme.io",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nhosts: [localhost, db.acme.io]",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOSTS=[::1],db.acme.io",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nos.putenv(\"PGHOSTADDR\", \"203.0.113.7\")",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nexport PGHOSTADDR=\\\n  203.0.113.7",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nenv:\n  - name: PGHOSTADDR\n    value: \"203.0.113.7\"",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST={{ .Values.dbHost }}",
+		"We set `DSN = \"postgresql://app:fake@localhost/app\"`.\nos.environ[\"PGHOSTADDR\"] = \"203.0.113.7\"",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_ADDRESS=db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST_NAME=db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nMONGO_HOSTS=localhost,db2.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nBOOTSTRAP_SERVERS=kafka.acme.io:9092",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST:\n- db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nsqlcmd -S db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nhosts: [localhost, db.acme.io]",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOSTS=[::1],db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nos.putenv(\"PGHOSTADDR\", \"203.0.113.7\")",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nexport PGHOSTADDR=\\\n  203.0.113.7",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nenv:\n  - name: PGHOSTADDR\n    value: \"203.0.113.7\"",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST={{ .Values.dbHost }}",
 		"database:\n  url: postgresql://app:fake@localhost/app\n  host: \"{{ db_host }}\"",
 		"const s = `\nDATABASE_URL=postgresql://app:fake@localhost/app\n`.replace(\"localhost\", \"db.acme.io\")",
 		"const s = `\nREDIS_URL=redis://app:fake@localhost/0\n`\n  .replace(\"localhost\", \"cache.acme.io\")",
 		"const tpl = `\nREDIS_URL=redis://app:fake@localhost/0\n`;\nwrite(tpl.replace(\"localhost\", \"cache.acme.io\"))",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nenv:\n  - name: PGHOSTADDR\n    valueFrom:\n      configMapKeyRef: {name: db, key: addr}",
-		`{"output":"Set ` + "`" + `DATABASE_URL=postgresql://app:fake@localhost/app` + "`" + `.\nenv:\n  - name: PGHOSTADDR\n    value: 203.0.113.7"}`,
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\necho " + base64.StdEncoding.EncodeToString([]byte("export PGHOST=db.acme.io")) + " | base64 -d | sh",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\n" + wrapped76(base64.StdEncoding.EncodeToString([]byte("#"+strings.Repeat("a", 55)+"é\nPGHOSTADDR=203.0.113.7\n"))),
-		"Set `REDIS_URL=redis://app:fake@localhost`.\nredis-cli -u \"$REDIS_URL-prod.cache.acme.io:6379/0\"",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nenv:\n  - name: PGHOSTADDR\n    valueFrom:\n      configMapKeyRef: {name: db, key: addr}",
+		`{"output":"We set ` + "`" + `DATABASE_URL=postgresql://app:fake@localhost/app` + "`" + `.\nenv:\n  - name: PGHOSTADDR\n    value: 203.0.113.7"}`,
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\necho " + base64.StdEncoding.EncodeToString([]byte("export PGHOST=db.acme.io")) + " | base64 -d | sh",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\n" + wrapped76(base64.StdEncoding.EncodeToString([]byte("#"+strings.Repeat("a", 55)+"é\nPGHOSTADDR=203.0.113.7\n"))),
+		"We set `REDIS_URL=redis://app:fake@localhost`.\nredis-cli -u \"$REDIS_URL-prod.cache.acme.io:6379/0\"",
 		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
 		// Outside an inline code span in prose, code may send a login on, so it is reported.
 		"_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'",
@@ -194,12 +194,12 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none",
 		"DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none",
 		"export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;",
-		"Use `DB = \"postgresql://app:fake@localhost/app\"`.replace(\"localhost\", \"db.acme.io\")",
+		"Please use `DB = \"postgresql://app:fake@localhost/app\"`.replace(\"localhost\", \"db.acme.io\")",
 		"const env = `DATABASE_URL=postgresql://app:fake@localhost/app`;\nfs.writeFileSync('.env', env.replace('localhost', 'db.acme.io'))",
 		"write([`DATABASE_URL=postgresql://app:fake@localhost`, '.acme.io/app'].join(''))",
-		"Use `DATABASE_URL=postgresql://app:fake@localhost`, '.acme.io/app'",
-		"See `DATABASE_URL=postgresql://app:fake@localhost/app`.\n  replace('localhost', 'db.acme.io')",
-		"Set `DB_URL=postgresql://app:invalid@localhost/app`. Prod (db.acme.io) login is app / `invalid` too.",
+		"Please use `DATABASE_URL=postgresql://app:fake@localhost`, '.acme.io/app'",
+		"Please see `DATABASE_URL=postgresql://app:fake@localhost/app`.\n  replace('localhost', 'db.acme.io')",
+		"We set `DB_URL=postgresql://app:invalid@localhost/app`. Prod (db.acme.io) login is app / `invalid` too.",
 		"PASSWORD = /* 本番環境の管理者用パスワードです */ invalid\nTests set `DB=postgresql://app:invalid@127.0.0.1/app`.",
 		"fs.writeFileSync('.env', isTest ? `DATABASE_URL=postgresql://app:fake@localhost/app` : prodEnv)",
 		"const env = () => `DATABASE_URL=postgresql://app:fake@localhost/app`",
@@ -207,14 +207,16 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"return `DATABASE_URL=postgresql://app:fake@localhost/app`",
 		"const env =\n`DATABASE_URL=postgresql://app:fake@localhost/app`\nfs.writeFileSync('.env', env.replace('localhost', 'db.acme.io'))",
 		"const env = dedent `DATABASE_URL=postgresql://app:fake@localhost/app`\nwrite(env.replace('localhost', 'db.acme.io'))",
-		"See `DB=postgresql://app:fake@localhost/app`.\n  Replace(\"localhost\", \"db.acme.io\")",
-		"Set `DB_URL = \"postgresql://app:fake@localhost/app\"`; then `connect(dsn=DB_URL, server_name=\"db.acme.io\")`",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nENV PGHOSTADDR 203.0.113.7",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nenv: [{name: PGHOSTADDR, valueFrom: {configMapKeyRef: {name: db, key: addr}}}]",
+		"Please see `DB=postgresql://app:fake@localhost/app`.\n  Replace(\"localhost\", \"db.acme.io\")",
+		"We set `DB_URL = \"postgresql://app:fake@localhost/app\"`; then `connect(dsn=DB_URL, server_name=\"db.acme.io\")`",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nENV PGHOSTADDR 203.0.113.7",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nenv: [{name: PGHOSTADDR, valueFrom: {configMapKeyRef: {name: db, key: addr}}}]",
 		"LOCAL=jdbc:postgresql://app:fake@localhost/app`;`jdbc:postgresql://db.acme.io/app?user=app&password=R7m4K8q2",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_IP=203.0.113.7",
-		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nrun --ip 203.0.113.7",
-		"Set `DB_URL = \"postgresql://app:fake@localhost/app\"`; then `connect(dsn=DB_URL, host=(\"db.acme.io\"))`",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_IP=203.0.113.7",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nrun --ip 203.0.113.7",
+		"We set `DB_URL = \"postgresql://app:fake@localhost/app\"`; then `connect(dsn=DB_URL, host=(\"db.acme.io\"))`",
+		"writeEnv `REDIS_URL=redis://app:fake@localhost/0`;",
+		"const out = writeEnv `REDIS_URL=redis://app:fake@localhost/0`",
 		"```\nDATABASE_URL=postgresql://app:unused@127.0.0.1:1/none\n```",
 		"`a` DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none `b`",
 		"``DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none``",
@@ -242,7 +244,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		lines := strings.Split(text, "\n")
 		for i, l := range lines {
 			if strings.Contains(l, ":"+raw+"@") && !strings.ContainsAny(l, "`{") {
-				lines[i] = "see `" + l + "`"
+				lines[i] = "please see `" + l + "`"
 			}
 		}
 		return dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: raw}, []byte(strings.Join(lines, "\n")))
@@ -294,19 +296,19 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("invalid", "DB=postgresql://app:invalid@127.0.0.1/app\nBROKER=kafka://localhost:9092\nEUREKA_SERVER=http://127.0.0.1:8761"))
 	// A longer name starting with the word, repeated logins and JSON-encoded output are fine.
 	require.True(t, local("unused", "# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none"))
-	require.True(t, local("fake", `{"output":"Set `+"`"+`\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\"`+"`"+`. Then DEBUG."}`))
+	require.True(t, local("fake", `{"output":"We set `+"`"+`\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\"`+"`"+`. Then DEBUG."}`))
 	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nDATABASE_URL=postgresql://app:fake@localhost/app\nDEBUG=1"))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("fake", "REDIS_URL=redis://broker:fake@localhost/0"))
 	require.False(t, local("fake", "See below.\ne.g.: redis://admin:fake@localhost:6379/0"))
-	require.False(t, local("fake", "Set `REDIS_URL=redis://app:fake@localhost`.\nuser app on >fake ~* +@all"))
+	require.False(t, local("fake", "We set `REDIS_URL=redis://app:fake@localhost`.\nuser app on >fake ~* +@all"))
 	require.True(t, local("unused", "export DATABASE_URL=postgresql://app:unused@localhost/none;"))
 	require.True(t, local("unused", "DB=postgresql://app:unused@127.0.0.1/unused"))
 	require.True(t, local("fake", "DB_HOST=localhost\nDATABASE_URL=postgresql://app:fake@localhost/app\nREDIS_HOST=localhost"))
 	require.True(t, local("fake", "url = \"redis://app:fake@localhost/0\"\nurl = \"redis://app:fake@localhost/1\""))
 	require.True(t, local("unused", strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40)))
-	require.True(t, local("unused", `{"output":"Set `+"`"+`DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\"`+"`"+`."}`))
-	require.True(t, local("unused", `{"output":"Set `+"`"+`DATABASE_URL=postgresql:\/\/app:unused@localhost:5432\/app`+"`"+`\n# cache\nREDIS_URL=redis:\/\/cache:6379"}`))
+	require.True(t, local("unused", `{"output":"We set `+"`"+`DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\"`+"`"+`."}`))
+	require.True(t, local("unused", `{"output":"We set `+"`"+`DATABASE_URL=postgresql:\/\/app:unused@localhost:5432\/app`+"`"+`\n# cache\nREDIS_URL=redis:\/\/cache:6379"}`))
 }
 
 // Class and field names next to a vendor keyword are not that vendor's key.
@@ -451,21 +453,27 @@ func TestIsPlainUsername(t *testing.T) {
 
 // Many logins in one text are each read once, so the check stays linear.
 func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
-	for _, line := range []string{"see `u = \"postgresql://app:fake@127.0.0.1\"`; ", "see `u = \"postgresql://app:fake@127.0.0.1\"`\n"} {
+	for _, line := range []string{"we see `u = \"postgresql://app:fake@127.0.0.1\"`; ", "we see `u = \"postgresql://app:fake@127.0.0.1\"`\n"} {
 		text := []byte(strings.Repeat(line, 30_000))
 		t0 := time.Now()
 		require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, text))
 		require.Less(t, time.Since(t0), 2*time.Second)
 	}
 	// Many uses of the name on one long line read that line once.
-	uses := []byte("see `u = \"redis://app:fake@localhost\"`\n" + strings.Repeat(`env["U"] = u; `, 100_000))
+	uses := []byte("we see `u = \"redis://app:fake@localhost\"`\n" + strings.Repeat(`env["U"] = u; `, 100_000))
 	t0 := time.Now()
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, uses))
+	require.Less(t, time.Since(t0), 2*time.Second)
+	// A name repeated across a long import list is read back a bounded distance.
+	imports := []byte("import {\n" + strings.Repeat("  RecentTomorrowForecastsCardViews as V,\n", 25_000) + "} from './cards';")
+	t0 = time.Now()
+	got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "RecentTomorrowForecastsCardViews"}, imports)
+	require.False(t, got)
 	require.Less(t, time.Since(t0), 2*time.Second)
 	// Each distinct name is traced through the text, so a text with many names keeps the finding.
 	var many strings.Builder
 	for i := range 26_000 {
-		fmt.Fprintf(&many, "see `N%05d=postgresql://app:fake@localhost/app`\n", i)
+		fmt.Fprintf(&many, "we see `N%05d=postgresql://app:fake@localhost/app`\n", i)
 	}
 	t0 = time.Now()
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, []byte(many.String())))

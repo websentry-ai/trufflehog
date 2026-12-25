@@ -193,10 +193,13 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 // name =) or an item of an import or export list (import {\n  CardViews,\n}). A value anywhere may be the key itself.
 func standsAsName(data []byte, raw string) bool {
 	found := false
-	for off := 0; ; {
+	for off, n := 0, 0; ; n++ {
 		i := bytes.Index(data[off:], []byte(raw))
 		if i < 0 {
 			return found
+		}
+		if n == 32 {
+			return false // the look-alikes seen stand once or twice; each check reads back over an import list
 		}
 		s, e := off+i, off+i+len(raw)
 		off = e
@@ -217,10 +220,10 @@ func standsAsName(data []byte, raw string) bool {
 }
 
 // importItem reports whether text ends inside an import or export list: back over names, commas and spaces to a { that
-// follows the keyword.
+// follows the keyword, within 4 KiB.
 func importItem(text []byte) bool {
 	braced := false
-	for n := len(text); n > 0; {
+	for n := len(text); n > 0 && len(text)-n < 4096; {
 		switch b := text[n-1]; {
 		case b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == ',':
 			n--
@@ -425,8 +428,7 @@ func inlineSpan(data []byte, lo, hi int) bool {
 }
 
 // proseBefore reports whether text ends where prose can open a code span: a line after a blank line or one ending in
-// . : ; !, a sentence's ; . ! and a space, or a word (not a code keyword) and a space at the start of a line or
-// string ("Set `x`) or after more prose (Tests set `x`).
+// . : ; !, a sentence's ; . ! and a space, or two words (not code keywords) and a space (Tests set `x`).
 // After = ( ? : => && or a word they lead to (= dedent `x`), a backtick opens a template in code.
 func proseBefore(text []byte) bool {
 	lineStart := func(t []byte) bool {
@@ -453,20 +455,26 @@ func proseBefore(text []byte) bool {
 	for n > 0 && isIdentByte(text[n-1]) {
 		n--
 	}
-	word := string(text[n:])
-	if word == "" || slices.Contains([]string{"return", "yield", "await", "throw", "default", "case", "typeof"}, word) {
+	if word := string(text[n:]); word == "" || slices.Contains(codeKeywords, word) {
 		return false
 	}
+	// one word alone may be a tag (writeEnv `x`), so it needs another word or a sentence's punctuation before it
 	rest := text[:n]
-	if len(rest) == 0 || rest[len(rest)-1] == '\n' || rest[len(rest)-1] == '"' || bytes.HasSuffix(rest, []byte(`\n`)) {
+	if len(rest) == 0 || rest[len(rest)-1] != ' ' {
+		return false
+	}
+	if rest = bytes.TrimRight(rest, " \t"); len(rest) > 0 && strings.IndexByte(";.!,", rest[len(rest)-1]) >= 0 {
 		return true
 	}
-	if rest[len(rest)-1] != ' ' {
-		return false
+	m := len(rest)
+	for m > 0 && isIdentByte(rest[m-1]) {
+		m--
 	}
-	rest = bytes.TrimRight(rest, " \t")
-	return len(rest) == 0 || isIdentByte(rest[len(rest)-1]) || strings.IndexByte(";.!,", rest[len(rest)-1]) >= 0
+	return m < len(rest) && !slices.Contains(codeKeywords, string(rest[m:]))
 }
+
+// codeKeywords lead into an expression, so a backtick after them opens a template.
+var codeKeywords = []string{"return", "yield", "await", "throw", "default", "case", "typeof", "new", "in", "of"}
 
 // continues reports a byte that carries an expression on from the text before it: an operator, a join's comma or a literal.
 func continues(b byte) bool { return strings.IndexByte(`+*/%.|&?<,"'`, b) >= 0 }
