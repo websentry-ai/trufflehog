@@ -497,7 +497,7 @@ var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key
 // whatever the syntax between them, and may be followed by another camel part (tomorrowApiKeyValue, tokenValue); a word
 // that merely contains one (monkey, tomorrowKeyboard, KEYBOARD) does not count. The password slot of
 // curl's --user account: also counts.
-var keyLabelPat = regexp.MustCompile("(?:Key|License|Token|Secret|Password|Credential|Auth)s?(?:[^a-z]|$)|(?:[a-z0-9](?:KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential|auth)|(?i:(?:license|api|secret|access|auth|app|client|private|user|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license|secret|password)))(?i:s)?(?:[^A-Za-z]|$)|(?:(?:^|[^A-Za-z])(?:key|license|token|secret|password|credential|auth)|(?:license|api|secret|access|auth|app|client|private|user|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license|secret|password))s?[A-Z]|(?:^|\\s)(?:--?u|-?-?user)[\\s=]*['\"]?[^\\s'\":]*:$")
+var keyLabelPat = regexp.MustCompile("(?:Key|License|Token|Secret|Password|Credential|Auth)s?(?:[^a-z]|$)|(?:[a-z0-9](?:KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential|auth)|(?i:(?:license|api|secret|access|auth|app|client|private|user|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license|secret|password)))(?i:s)?(?:[^A-Za-z]|$)|(?:(?:^|[^A-Za-z])(?:key|license|token|secret|password|credential|auth)|(?:license|api|secret|access|auth|app|client|private|user|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license|secret|password))s?[A-Z]|(?:^|\\s)(?:-[A-Za-z]*u|-?-?user)[\\s=]*['\"]?[^\\s'\":]*:$")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)
@@ -536,10 +536,13 @@ func LoginAssignment(text string) (name, url string, ended, ok bool) {
 var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:host(?:s|name|_name)?|addr(?:ess)?|servers?|endpoints?|brokers?))(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*\r?\n[ \t]*value[ \t]*:)|(?:^|\s)(?:-h|-S|--host|--server)(?:[ \t]+|=)?)` +
 	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?\\?["']?(\{\{[^}\r\n]*\}\}|\[[^\]\r\n]*\][^\s"'\\;(){}]*|[^\s"'\\;(){}\[\]]+)`)
 
+// escapedBreaks reads a JSON-escaped line break as the break it stands for.
+var escapedBreaks = strings.NewReplacer(`\r\n`, "\n", `\n`, "\n")
+
 // HostValues returns every host that a key, keyword argument or flag in text names. A URL's own localhost:port is not one.
 func HostValues(text string) []string {
 	var hosts []string
-	for _, m := range hostValuePat.FindAllStringSubmatch(lineJoiner.Replace(text), -1) {
+	for _, m := range hostValuePat.FindAllStringSubmatch(lineJoiner.Replace(escapedBreaks.Replace(text)), -1) {
 		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
 			for _, h := range strings.Split(m[2], ",") {
 				if h = strings.Trim(h, " \t\"'"); !strings.Contains(h, "]:") {
