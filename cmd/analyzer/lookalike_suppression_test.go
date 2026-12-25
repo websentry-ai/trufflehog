@@ -167,6 +167,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts: [localhost, db.acme.io]",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n  - db.acme.io",
 		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, application_name=\"batch #1\", host=\"db.acme.io\")",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenv:\n  - name: \"PGHOSTADDR\" # primary\n    value: \"203.0.113.7\"",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n\n  - db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'db.acme.io'))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', f\"db.{region}.acme.io\"))",
@@ -187,7 +188,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\necho " + base64.StdEncoding.EncodeToString([]byte("export PGHOST=db.acme.io")) + " | base64 -d | sh",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\n" + wrapped76(base64.StdEncoding.EncodeToString([]byte("#"+strings.Repeat("a", 55)+"é\nPGHOSTADDR=203.0.113.7\n"))),
 		"We set `REDIS_URL=redis://app:fake@localhost`.\nredis-cli -u \"$REDIS_URL-prod.cache.acme.io:6379/0\"",
-		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
+		// decoded text is scanned without the request around it, so the dummy-login rule does not drop its logins
+		"echo " + base64.StdEncoding.EncodeToString([]byte("We set `DATABASE_URL=postgresql://app:fake@localhost/app`.")) + " | base64 -d > notes.md",
 		// Outside an inline code span in prose, code may send a login on, so it is reported.
 		"_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'",
 		"DATABASE_URL=postgresql://:unused@127.0.0.1:1/none",
@@ -519,6 +521,18 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 	for i := 19_000; i < 20_000; i++ {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: name(i)}, list)
 		require.False(t, got, "past 4 KiB from its import keyword a name is not read as an import")
+	}
+	require.Less(t, time.Since(t0), 2*time.Second)
+	// Many distinct YAML keys, one per line, each read back at most 4 KiB.
+	var rows strings.Builder
+	rows.WriteString("maxmind:\n")
+	for i := range 20_000 {
+		rows.WriteString("  " + name(i) + ": 1\n")
+	}
+	keys := []byte(rows.String())
+	t0 = time.Now()
+	for i := 19_000; i < 20_000; i++ {
+		decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: name(i)}, keys)
 	}
 	require.Less(t, time.Since(t0), 2*time.Second)
 	// Each distinct name is traced through the text, so a text with many names keeps the finding.

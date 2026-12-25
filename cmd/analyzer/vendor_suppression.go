@@ -5,13 +5,13 @@ import (
 	"context"
 	"net"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
+	regexp "github.com/wasilibs/go-re2"
 )
 
 const (
@@ -235,11 +235,15 @@ func keyStart(text []byte) bool {
 			prev = text[:len(text)-2]
 		}
 		prev = bytes.TrimRight(prev, " \t\r\n")
-		start := bytes.LastIndexByte(prev, '\n') + 1
-		if e := bytes.LastIndex(prev, []byte(`\n`)); e >= 0 {
-			start = max(start, e+2)
+		window := prev[max(len(prev)-4096, 0):] // a line read back at most 4 KiB keeps many keys linear
+		start := bytes.LastIndexByte(window, '\n') + 1
+		if e := bytes.LastIndex(window[start:], []byte(`\n`)); e >= 0 {
+			start += e + 2
 		}
-		line := prev[start:]
+		if start == 0 && len(window) < len(prev) {
+			return false // too long a line to tell
+		}
+		line := window[start:]
 		return len(prev) == 0 || strings.IndexByte("{,[;", prev[len(prev)-1]) >= 0 || mappingLine.Match(line)
 	}
 	return endsWithWord(text, "let", "const", "var")
