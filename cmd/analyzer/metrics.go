@@ -69,7 +69,7 @@ var (
 	vendorFindingsEvaluatedTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Namespace: metricsNamespace,
 		Name:      "vendor_findings_evaluated_total",
-		Help:      "Findings evaluated by the vendor structural gate (vendor detectors and dummy-login candidates), labelled by detector and mode (denominator for vendor suppression rate).",
+		Help:      "Findings that reached the vendor structural gate (every detector once vendor mode is on), labelled by detector and mode (denominator for vendor suppression rate).",
 	}, []string{"detector", "mode"})
 
 	httpRequestsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
