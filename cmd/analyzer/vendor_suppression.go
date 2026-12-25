@@ -325,9 +325,9 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 	if hi == len(data) || ended {
 		return name, true
 	}
-	if data[hi] == '`' { // what follows a closing backtick on the same line may extend a template string
+	if data[hi] == '`' { // a code span or template string; what follows it on the line may extend it
 		t := bytes.TrimLeft(data[hi+1:], " \t")
-		return name, len(t) == 0 || !continues(t[0])
+		return name, lo > 0 && data[lo-1] == '`' && (len(t) == 0 || !continues(t[0]))
 	}
 	for {
 		if data[hi] == '\\' {
@@ -346,7 +346,8 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 			for n < len(t) && isIdentByte(t[n]) {
 				n++
 			}
-			macro := n > 0 && len(bytes.Trim(t[n:], " \t;),")) == 0
+			rest := bytes.TrimLeft(t[n:], " \t")
+			macro := n > 0 && (len(rest) == 0 || strings.IndexByte(`;),"'`, rest[0]) >= 0)
 			return name, !macro && !continues(t[0])
 		}
 		if hi == len(data) || data[hi] == '`' {
@@ -369,12 +370,11 @@ func unitAround(data []byte, at int) (lo, hi int) {
 	return lo, hi
 }
 
-// nameReused reports a use of name other than passing it on whole: a copy into a subscript ending its line or code
-// span (os.environ["DATABASE_URL"] = url) or a call's last argument (connect(url), setdefault("DATABASE_URL", url)),
-// unless the call is a method of a string literal ("{}.acme.io".format(url)). Another unit assigning it the same
-// local login is fine.
+// nameReused reports a use of name other than storing it whole into a mapping, as the last thing on its line or
+// code span (os.environ["DATABASE_URL"] = url, os.environ.setdefault("DATABASE_URL", url)). Another unit assigning
+// it the same local login is fine.
 func nameReused(data []byte, name, pw string) bool {
-	space := func(b byte) bool { return b == ' ' || b == '\t' }
+	lo, hi, login := 0, 0, false
 	for off := 0; ; {
 		i := bytes.Index(data[off:], []byte(name))
 		if i < 0 {
@@ -385,35 +385,23 @@ func nameReused(data []byte, name, pw string) bool {
 		if s > 0 && isIdentByte(data[s-1]) || e < len(data) && isIdentByte(data[e]) {
 			continue
 		}
-		lo, hi := unitAround(data, s)
-		if n, ok := localLoginUnit(data, lo, hi, pw); ok && n == name {
-			off = hi
+		if s >= hi { // each line or code span is read once
+			lo, hi = unitAround(data, s)
+			n, ok := localLoginUnit(data, lo, hi, pw)
+			login = ok && n == name
+		}
+		if login {
 			continue
 		}
-		p, q := s-1, e
-		for p >= lo && space(data[p]) {
-			p--
-		}
-		for q < hi && space(data[q]) {
-			q++
-		}
+		before, rest := bytes.TrimRight(data[lo:s], " \t"), bytes.TrimLeft(data[e:hi], " \t")
+		last := func(r []byte) bool { r = bytes.TrimLeft(r, " \t"); return len(r) == 0 || r[0] == ';' }
 		switch {
-		case p > lo && data[p] == '=' && (q == hi || data[q] == ';'):
-			for p--; p >= lo && space(data[p]); p-- {
-			}
-			if p < lo || data[p] != ']' {
+		case bytes.HasSuffix(before, []byte("=")) && last(rest):
+			if !bytes.HasSuffix(bytes.TrimRight(before[:len(before)-1], " \t"), []byte("]")) {
 				return true // a copy into another name, which may be changed in turn
 			}
-		case p >= lo && (data[p] == '(' || data[p] == ',') && q < hi && data[q] == ')':
-			open := bytes.LastIndexByte(data[lo:s], '(')
-			if open < 0 {
-				return true // the call starts on an earlier line
-			}
-			m := lo + open
-			for m > lo && isIdentByte(data[m-1]) {
-				m--
-			}
-			if m-2 >= lo && data[m-1] == '.' && strings.IndexByte(`"'`, data[m-2]) >= 0 {
+		case bytes.HasSuffix(before, []byte(",")) && bytes.HasPrefix(rest, []byte(")")) && last(rest[1:]):
+			if open := bytes.LastIndexByte(before, '('); open < 0 || !bytes.HasSuffix(before[:open], []byte(".setdefault")) {
 				return true
 			}
 		default:

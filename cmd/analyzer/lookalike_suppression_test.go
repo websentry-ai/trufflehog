@@ -130,6 +130,10 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"url = \"postgresql://app:fake@localhost\"\n  , \".acme.io/app\"",
 		"url = \"redis://app:fake@localhost\"\nother = url\nremote = other.replace(\"localhost\", \"db.acme.io\")",
 		"database:\n  url: postgresql://app:fake@localhost/app\n  host:\n    db.acme.io",
+		"url = \"redis://app:fake@localhost/0\"\nclient = Redis.from_url(url)",
+		"u := \"redis://app:fake@localhost\"\nremote := fmt.Sprintf(\"%s.acme.io\", u)",
+		"DB=postgresql://app:fake@localhost`cat suffix`/app",
+		"u = \"redis://app:fake@localhost\"\n    DOMAIN_SUFFIX \"/0\";",
 		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
 		// Outside a line or code span that only assigns it, a login is reported.
 		"see [db](postgresql://app:unused@localhost/app)",
@@ -204,8 +208,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("fake", `{"output":"{\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\",\n \"DEBUG\": true}"}`))
 	require.True(t, local("fake", `DATABASE_URL: "postgresql://app:fake@localhost/app" # local only`))
 	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nLOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", LOCAL_DB)"))
-	require.True(t, local("fake", "url = \"redis://app:fake@localhost/0\"\n\nclient = Redis.from_url(url)"))
-	require.True(t, local("fake", `{"output":"url = \"redis://app:fake@localhost/0\"\nos.environ[\"REDIS_URL\"] = url\nengine = create_engine(url)"}`))
+	require.True(t, local("fake", `{"output":"url = \"redis://app:fake@localhost/0\"\nos.environ[\"REDIS_URL\"] = url;"}`))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("fake", "# this db is fake on purpose\nDB=postgresql://app:fake@127.0.0.1/app"))
 	require.True(t, local("unused", "export DATABASE_URL=postgresql://app:unused@localhost/none;"))
@@ -358,12 +361,17 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 		require.Less(t, time.Since(t0), 2*time.Second)
 		require.Equal(t, strings.HasSuffix(line, "\n"), dummy, "every login on its own line is read")
 	}
+	// Many uses of the name on one long line read that line once.
+	uses := []byte("u = \"redis://app:fake@localhost\"\n" + strings.Repeat(`env["U"] = u; `, 100_000))
+	t0 := time.Now()
+	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, uses))
+	require.Less(t, time.Since(t0), 2*time.Second)
 	// Each distinct name is traced through the text, so a text with many names keeps the finding.
 	var many strings.Builder
 	for i := range 26_000 {
 		fmt.Fprintf(&many, "N%05d=postgresql://app:fake@localhost/app\n", i)
 	}
-	t0 := time.Now()
+	t0 = time.Now()
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, []byte(many.String())))
 	require.Less(t, time.Since(t0), 2*time.Second)
 }
