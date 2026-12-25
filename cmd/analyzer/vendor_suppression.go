@@ -308,9 +308,9 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			off = hi // its own path may repeat the word (/fake)
 		} else if s > 0 && data[s-1] == '/' && bytes.HasPrefix(data[e:], []byte(":"+pw+"@")) {
 			continue // the same word as this login's username (fake:fake@)
-		} else if s > 0 && (isIdentByte(data[s-1]) || strings.IndexByte(":/=", data[s-1]) >= 0) && (e == len(data) || !isIdentByte(data[e])) ||
+		} else if s > 0 && (isIdentByte(data[s-1]) || strings.IndexByte(":/=>", data[s-1]) >= 0) && (e == len(data) || !isIdentByte(data[e])) ||
 			e < len(data) && data[e] == '@' {
-			return false // glued after other text, an assignment or into a login (-pfake, X=fake, app:fake, app/fake@db), it may be another password
+			return false // glued after other text, an assignment or into a login (-pfake, X=fake, app:fake, app/fake@db, ACL >fake), it may be another password
 		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[max(0, s-2*credentialContextWindow):s])) {
 			return false // a word after a password label or flag (PASSWORD=fake, -p fake) may be another password
 		}
@@ -379,7 +379,11 @@ func unitAround(data []byte, at int) (lo, hi int) {
 // name (process.env.DATABASE_URL) is traced by its last part, which a subscript (env["DATABASE_URL"]) also reaches.
 func nameReused(data []byte, name, pw string) bool {
 	last := func(n string) string { return n[strings.LastIndexByte(n, '.')+1:] }
-	name = last(name)
+	if name = last(name); name == "" {
+		return true
+	}
+	// a shell expansion ends a name at '-' ($URL-prod)
+	word := func(b byte) bool { return b != '-' && isIdentByte(b) }
 	for off := 0; ; {
 		i := bytes.Index(data[off:], []byte(name))
 		if i < 0 {
@@ -387,7 +391,7 @@ func nameReused(data []byte, name, pw string) bool {
 		}
 		s, e := off+i, off+i+len(name)
 		off = e
-		if s > 0 && isIdentByte(data[s-1]) || e < len(data) && isIdentByte(data[e]) {
+		if s > 0 && word(data[s-1]) || e < len(data) && word(data[e]) {
 			continue
 		}
 		lo, hi := unitAround(data, s)

@@ -148,6 +148,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DATABASE_URL=postgresql://app:fake@localhost/app\nDB_HOST:\n- db.acme.io",
 		"DATABASE_URL=postgresql://app:fake@localhost/app\nsqlcmd -S db.acme.io",
 		"DATABASE_URL=postgresql://app:fake@localhost/app\necho " + base64.StdEncoding.EncodeToString([]byte("export PGHOST=db.acme.io")) + " | base64 -d | sh",
+		"REDIS_URL=redis://app:fake@localhost\nredis-cli -u \"$REDIS_URL-prod.cache.acme.io:6379/0\"",
 		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
 		// Outside a line or code span that only assigns it, a login is reported.
 		"see [db](postgresql://app:unused@localhost/app)",
@@ -222,6 +223,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("fake", `{"output":"{\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\",\n \"DEBUG\": true}"}`))
 	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nDATABASE_URL=postgresql://app:fake@localhost/app\nDEBUG=1"))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))
+	require.True(t, local("fake", "REDIS_URL=redis://broker:fake@localhost/0"))
+	require.False(t, local("fake", "See below.\ne.g.: redis://admin:fake@localhost:6379/0"))
+	require.False(t, local("fake", "REDIS_URL=redis://app:fake@localhost\nuser app on >fake ~* +@all"))
 	require.True(t, local("fake", "# this db is fake on purpose\nDB=postgresql://app:fake@127.0.0.1/app"))
 	require.True(t, local("unused", "export DATABASE_URL=postgresql://app:unused@localhost/none;"))
 	require.True(t, local("unused", "DB=postgresql://app:unused@127.0.0.1/unused"))

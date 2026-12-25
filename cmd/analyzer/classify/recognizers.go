@@ -510,7 +510,7 @@ func IsKeyLabel(before string) bool {
 // loginAssignmentPat is a line or code span that only assigns a URL to a name: KEY=<url>, export KEY="<url>",
 // "key": "<url>", or the same inside one JSON string ({"output":"KEY=\"<url>\"), with a trailing , or ;.
 var loginAssignmentPat = regexp.MustCompile(`^\s*(?:\{?\s*"[\w.-]+"\s*:\s*")?\s*\{?\s*(?:(?:export|const|let|var)\s+|-\s+)?` +
-	quotedOrBare(`([A-Za-z_][\w.-]*)`) + `\s*(?::=|[:=])\s*` + quotedOrBare(`([A-Za-z][\w+.:-]*://[^\s"'\\]+)`) +
+	quotedOrBare(`([A-Za-z_](?:[\w.-]*\w)?)`) + `\s*(?::=|[:=])\s*` + quotedOrBare(`([A-Za-z][\w+.:-]*://[^\s"'\\]+)`) +
 	`((?:\\?["']|[\s,;}\]])*)$`)
 
 // quotedOrBare matches group in matching quotes (escaped, double or single) or bare, as four alternative groups.
@@ -530,7 +530,7 @@ func LoginAssignment(text string) (name, url string, ended, ok bool) {
 // hostValuePat finds the hosts a key, keyword argument or flag names (DB_HOST=, dbHost:, PGHOSTADDR=, DB_ADDRESS=, HOST_NAME=,
 // MONGO_HOSTS=, BOOTSTRAP_SERVERS=, endpoint:, env["PGHOST"] =, -h, -S, --host, --server), with its value on the same
 // line or the next indented one, or as a YAML list item.
-var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.-])((?i)[\w.-]*(?:host(?:s|name|_name)?|addr(?:ess)?|servers?|endpoints?|brokers?))\\?["']?\]?[ \t]*[:=]|(?:^|\s)(?:-h|-S|--host|--server)(?:[ \t]+|=)?)` +
+var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:host(?:s|name|_name)?|addr(?:ess)?|servers?|endpoints?|brokers?))\\?["']?\]?[ \t]*[:=]|(?:^|\s)(?:-h|-S|--host|--server)(?:[ \t]+|=)?)` +
 	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?\\?["']?(\[[0-9A-Fa-f:.]+\]|[^\s"'\\;(){}\[\]]+)`)
 
 // HostValues returns every host that a key, keyword argument or flag in text names. A URL's own localhost:port is not one.
