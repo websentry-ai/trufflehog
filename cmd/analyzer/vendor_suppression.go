@@ -268,7 +268,7 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // dummyLogin reports a finding whose password is a never-working word (unused, fake, invalid) in a login to this
 // machine that a line or code span assigns whole (DATABASE_URL=postgresql://app:unused@127.0.0.1/none), which reaches
 // nothing a leak could expose. Anything that may send it elsewhere keeps the finding: other text beside it, a next
-// line that carries the expression on, its name changed later (url + …, url.replace), or a host key or flag naming
+// line that carries the expression on, its name used later other than passed on whole, or a host key or flag naming
 // another machine (accepted limit: a loopback tunnel to a remote database whose real password is one of these words).
 // Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
 // follow a password label or flag or be glued to other text.
@@ -293,7 +293,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 				return false
 			}
 			if !checked[name] {
-				if nameChanged(data, name, pw) {
+				// each name is traced through the whole text, so only a few are
+				if len(checked) == 8 || nameReused(data, name, pw) {
 					return false
 				}
 				checked[name] = true
@@ -336,7 +337,13 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 		t := bytes.TrimLeft(data[next:hi], " \t")
 		t = bytes.TrimPrefix(t, []byte(`\`))
 		if len(t) > 0 && t[0] != '#' && !bytes.HasPrefix(t, []byte("//")) {
-			return name, strings.IndexByte(`+*/%.|&?"'`, t[0]) < 0 // + ".acme.io", .replace(…), ".acme.io"
+			// + ".acme.io", .replace(…), ".acme.io", or a bare macro (DOMAIN_SUFFIX;)
+			n := 0
+			for n < len(t) && isIdentByte(t[n]) {
+				n++
+			}
+			macro := n > 0 && len(bytes.Trim(t[n:], " \t;),")) == 0
+			return name, !macro && strings.IndexByte(`+*/%.|&?"'`, t[0]) < 0
 		}
 		if hi == len(data) || data[hi] == '`' {
 			return name, true
@@ -355,9 +362,11 @@ func unitAround(data []byte, at int) (lo, hi int) {
 	return lo, hi
 }
 
-// nameChanged reports a later use of name that may change the login (url + …, url.replace, url += …, ${URL/…}),
-// other than another unit assigning it a local login with the same password.
-func nameChanged(data []byte, name, pw string) bool {
+// nameReused reports a use of name other than passing it on whole: a copy ending its line or code span
+// (DATABASE_URL = url, : url) or a call's last argument (connect(url), setdefault("DATABASE_URL", url)), unless the
+// call is a method of a string literal ("{}.acme.io".format(url)). Another unit assigning it the same local login is fine.
+func nameReused(data []byte, name, pw string) bool {
+	space := func(b byte) bool { return b == ' ' || b == '\t' }
 	for off := 0; ; {
 		i := bytes.Index(data[off:], []byte(name))
 		if i < 0 {
@@ -365,24 +374,39 @@ func nameChanged(data []byte, name, pw string) bool {
 		}
 		s, e := off+i, off+i+len(name)
 		off = e
-		if s > 0 && isIdentByte(data[s-1]) || e < len(data) && isIdentByte(data[e]) {
+		if s > 0 && isIdentByte(data[s-1]) || e < len(data) && isIdentByte(data[e]) ||
+			s > 0 && strings.IndexByte(`"'`, data[s-1]) >= 0 && bytes.HasPrefix(bytes.TrimPrefix(data[e:], []byte(`\`)), data[s-1:s]) {
+			continue // part of another name, or a string naming it ("DATABASE_URL")
+		}
+		lo, hi := unitAround(data, s)
+		if n, ok := localLoginUnit(data, lo, hi, pw); ok && n == name {
+			off = hi
 			continue
 		}
-		for e < len(data) && (data[e] == ' ' || data[e] == '\t') {
-			e++
+		p, q := s-1, e
+		for p >= lo && space(data[p]) {
+			p--
 		}
-		if e == len(data) {
-			return false
+		for q < hi && space(data[q]) {
+			q++
 		}
-		if strings.IndexByte("+.%/", data[e]) >= 0 {
-			return true
+		var before byte
+		if p >= lo {
+			before = data[p]
 		}
-		if data[e] == '=' && (e+1 == len(data) || data[e+1] != '=') {
-			lo, hi := unitAround(data, s)
-			if n, ok := localLoginUnit(data, lo, hi, pw); !ok || n != name {
+		switch {
+		case (before == '=' || before == ':') && (q == hi || data[q] == ';' || data[q] == ','):
+		case (before == '(' || before == ',') && q < hi && data[q] == ')':
+			open := bytes.LastIndexByte(data[lo:s], '(') + lo
+			m := open
+			for m > lo && isIdentByte(data[m-1]) {
+				m--
+			}
+			if m-2 >= lo && data[m-1] == '.' && strings.IndexByte(`"'`, data[m-2]) >= 0 {
 				return true
 			}
-			off = hi
+		default:
+			return true
 		}
 	}
 }

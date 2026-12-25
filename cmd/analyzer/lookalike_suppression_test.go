@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -112,6 +113,15 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DATABASE_URL=postgresql://app:fake@localhost/app\npsql \"${DATABASE_URL/localhost/db.acme.io}\"",
 		"const u = \"postgresql://app:fake@localhost\"\n// dev\n  + \".acme.io/app\";",
 		"url = 'redis://app:fake@localhost:6379/0'\nurl = url.strip() + '.acme.io'",
+		"{\n  \"dbHost\": \"prod.acme.io\",\n  \"url\": \"redis://app:fake@localhost\"\n}",
+		"PGHOST=db.acme.io\nDATABASE_URL=postgresql://app:fake@localhost/app",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\npsql \"$DATABASE_URL\" -hdb.acme.io",
+		"host: [fd00::1]\nurl: postgresql://app:fake@localhost/app",
+		"url = \"redis://app:fake@localhost\"\nother = f\"{url}.acme.io\"",
+		"url = \"redis://app:fake@localhost\"\nother = url[:-9] + 'db.acme.io'",
+		"url = \"redis://app:fake@localhost\"\nother = \"{}.acme.io\".format(url)",
+		"const url = \"redis://app:fake@localhost\"\nconst other = `${url}.acme.io`",
+		"url = \"redis://app:fake@localhost\"\n    DOMAIN_SUFFIX;",
 		// Outside a line or code span that only assigns it, a login is reported.
 		"see [db](postgresql://app:unused@localhost/app)",
 		"urls: [postgresql://app:unused@127.0.0.1:1/none]",
@@ -186,6 +196,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("fake", `DATABASE_URL: "postgresql://app:fake@localhost/app" # local only`))
 	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nDATABASE_URL=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", DATABASE_URL)"))
 	require.True(t, local("fake", "url = \"redis://app:fake@localhost/0\"\n\nclient = Redis.from_url(url)"))
+	require.True(t, local("fake", `{"output":"url = \"redis://app:fake@localhost/0\"\nos.environ[\"REDIS_URL\"] = url\nengine = create_engine(url)"}`))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("fake", "# this db is fake on purpose\nDB=postgresql://app:fake@127.0.0.1/app"))
 	require.True(t, local("unused", "export DATABASE_URL=postgresql://app:unused@localhost/none;"))
@@ -338,6 +349,14 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 		require.Less(t, time.Since(t0), 2*time.Second)
 		require.Equal(t, strings.HasSuffix(line, "\n"), dummy, "every login on its own line is read")
 	}
+	// Each distinct name is traced through the text, so a text with many names keeps the finding.
+	var many strings.Builder
+	for i := range 26_000 {
+		fmt.Fprintf(&many, "N%05d=postgresql://app:fake@localhost/app\n", i)
+	}
+	t0 := time.Now()
+	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, []byte(many.String())))
+	require.Less(t, time.Since(t0), 2*time.Second)
 }
 
 // A detector match that starts after the path's leading '/' is still read as the path.
