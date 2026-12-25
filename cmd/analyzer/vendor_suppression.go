@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -237,10 +238,11 @@ func keyStart(text []byte) bool {
 		for { // blank lines and // comments don't end the expression
 			prev = bytes.TrimRight(prev, " \t\r\n")
 			line = prev[bytes.LastIndexByte(prev, '\n')+1:]
-			c := bytes.Index(line, []byte("//"))
-			if c < 0 || c > 0 && line[c-1] == ':' { // none, or a URL
+			loc := lineCommentStart.FindIndex(line)
+			if loc == nil {
 				break
 			}
+			c := loc[1] - 2
 			prev, line = prev[:len(prev)-len(line)+c], line[:c]
 			if len(bytes.TrimSpace(line)) > 0 {
 				prev = bytes.TrimRight(prev, " \t")
@@ -252,6 +254,9 @@ func keyStart(text []byte) bool {
 	}
 	return endsWithWord(text, "let", "const", "var")
 }
+
+// lineCommentStart finds a // comment, not a URL's ://.
+var lineCommentStart = regexp.MustCompile(`(?:^|[^:])//`)
 
 // endsWithWord reports whether text, less trailing blanks, ends in one of words.
 func endsWithWord(text []byte, words ...string) bool {

@@ -534,9 +534,9 @@ func LoginAssignment(text string) (name, url string, ok bool) {
 var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|server)(?:s|name|_name)?|addr(?:ess)?|endpoints?|brokers?|[_.-]ip)|ip)(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*(?:,|\r?\n)[ \t]*value(?:From)?[ \t]*:)|(?:^|\s)(?:-h|-S|--host|--server|--ip)(?:[ \t]+|=)?)` +
 	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?\(?[ \t]*\\?["']?(\{[^\r\n]*?\}+|\[[^\]\r\n]*\][^\s"'\\;(){}]*|[^\s"'\\;(){}\[\]]+)`)
 
-// yamlItem marks a host value taken from a YAML block list; nextYamlItem reads that list's following items.
-var yamlItem = regexp.MustCompile(`\n[ \t]*-[ \t]`)
-var nextYamlItem = regexp.MustCompile(`^["']?[ \t]*(?:#[^\r\n]*)?\r?\n[ \t]*-[ \t]+["']?([^\s"',#]+)`)
+// yamlItem marks a host value taken from a YAML block list; nextYamlItem reads that list's following items, at its indent.
+var yamlItem = regexp.MustCompile(`\n([ \t]*)-[ \t]`)
+var nextYamlItem = regexp.MustCompile(`^["']?[ \t]*\r?\n([ \t]*)-[ \t]+["']?([^\s"',#]+)`)
 
 // lineComment is a YAML or shell comment: a # after a blank, to the end of its line.
 var lineComment = regexp.MustCompile(`(?m)[ \t]+#[^\r\n]*$`)
@@ -557,13 +557,13 @@ func HostValues(text string) []string {
 		m := []string{text[i[0]:i[1]], text[max(i[2], 0):max(i[3], 0)], text[i[4]:i[5]]}
 		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
 			values := []string{m[2]}
-			if yamlItem.MatchString(m[0]) { // the rest of a YAML block list
+			if item := yamlItem.FindStringSubmatch(m[0]); item != nil { // the rest of a YAML block list
 				for rest := text[i[1]:]; ; {
 					n := nextYamlItem.FindStringSubmatch(rest)
-					if n == nil {
+					if n == nil || n[1] != item[1] {
 						break
 					}
-					values, rest = append(values, n[1]), rest[len(n[0]):]
+					values, rest = append(values, n[2]), rest[len(n[0]):]
 				}
 			}
 			for _, h := range strings.Split(strings.Join(values, ","), ",") {

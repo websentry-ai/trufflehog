@@ -410,16 +410,17 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	require.Contains(t, scanTypes(s, "tomorrowiokey=RecentTomorrowForecastsCardViews"), "TomorrowIO")
 	// A name standing as a key or an import is dropped; one in a value or a ternary is not.
 	for text, want := range map[string]bool{
-		`{'maxmindAsn': 13977, 'dbipCountryCodes': 'FL'}`:                    true,
-		"maxmind:\n  dbipCountryCodes: FL":                                   true,
-		"const dbipCountryCodes = [\"FL\"] // maxmind":                       true,
-		"geoip.client(482913, prod ? dbipCountryCodes : other)":              false,
-		`geoip.client(482913, ok ? "dbipCountryCodes" : other)`:              false,
-		"maxmind = live ?\n  dbipCountryCodes :\n  fallback":                 false,
-		"maxmind = live ? // pick\n  dbipCountryCodes :\n  fallback":         false,
-		"maxmind = live ?\n\n  dbipCountryCodes :\n  fallback":               false,
-		"maxmind = live ?\n  // prod list\n  dbipCountryCodes :\n  fallback": false,
-		"geoip(prod ?\n  dbipCountryCodes : other)":                          false,
+		`{'maxmindAsn': 13977, 'dbipCountryCodes': 'FL'}`:                                    true,
+		"maxmind:\n  dbipCountryCodes: FL":                                                   true,
+		"const dbipCountryCodes = [\"FL\"] // maxmind":                                       true,
+		"geoip.client(482913, prod ? dbipCountryCodes : other)":                              false,
+		`geoip.client(482913, ok ? "dbipCountryCodes" : other)`:                              false,
+		"maxmind = live ?\n  dbipCountryCodes :\n  fallback":                                 false,
+		"maxmind = live ? // pick\n  dbipCountryCodes :\n  fallback":                         false,
+		"maxmind = live ?\n\n  dbipCountryCodes :\n  fallback":                               false,
+		"maxmind = live ?\n  // prod list\n  dbipCountryCodes :\n  fallback":                 false,
+		"maxmind = geo(\"https://geo.example\") ? // pick\n  dbipCountryCodes :\n  fallback": false,
+		"geoip(prod ?\n  dbipCountryCodes : other)":                                          false,
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "MaxMindLicense", raw: "dbipCountryCodes"}, []byte(text))
 		require.Equal(t, want, got, text)
@@ -489,6 +490,11 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 	t0 = time.Now()
 	got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: "RecentTomorrowForecastsCardViews"}, imports)
 	require.False(t, got)
+	require.Less(t, time.Since(t0), 2*time.Second)
+	// A YAML host list ends at its own indent, so each record's list is read once.
+	records := strings.Repeat("- hosts:\n    - localhost\n", 20_000)
+	t0 = time.Now()
+	require.Len(t, classify.HostValues(records), 20_000)
 	require.Less(t, time.Since(t0), 2*time.Second)
 	// Each distinct name is traced through the text, so a text with many names keeps the finding.
 	var many strings.Builder
