@@ -24,6 +24,15 @@ func lookalikeScanner(t *testing.T) *scanner {
 	return s
 }
 
+// wrapped76 breaks base64 into 76-character lines, as MIME and base64(1) do.
+func wrapped76(b64 string) string {
+	var lines []string
+	for len(b64) > 76 {
+		lines, b64 = append(lines, b64[:76]), b64[76:]
+	}
+	return strings.Join(append(lines, b64), "\n")
+}
+
 func scanTypes(s *scanner, text string) []string {
 	var types []string
 	for _, f := range s.scan(context.Background(), []byte(text), 0.75) {
@@ -149,7 +158,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DATABASE_URL=postgresql://app:fake@localhost/app\nsqlcmd -S db.acme.io",
 		"DATABASE_URL=postgresql://app:fake@localhost/app\nhosts: [localhost, db.acme.io]",
 		"DATABASE_URL=postgresql://app:fake@localhost/app\nDB_HOSTS=[::1],db.acme.io",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nos.putenv(\"PGHOSTADDR\", \"203.0.113.7\")",
 		"DATABASE_URL=postgresql://app:fake@localhost/app\necho " + base64.StdEncoding.EncodeToString([]byte("export PGHOST=db.acme.io")) + " | base64 -d | sh",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\n" + wrapped76(base64.StdEncoding.EncodeToString([]byte("#"+strings.Repeat("a", 55)+"é\nPGHOSTADDR=203.0.113.7\n"))),
 		"REDIS_URL=redis://app:fake@localhost\nredis-cli -u \"$REDIS_URL-prod.cache.acme.io:6379/0\"",
 		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
 		// Outside a line or code span that only assigns it, a login is reported.

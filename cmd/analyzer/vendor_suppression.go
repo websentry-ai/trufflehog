@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"net"
 	"net/url"
 	"slices"
@@ -285,10 +286,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		i := bytes.Index(data[off:], []byte(pw))
 		if i < 0 {
 			return found && !slices.ContainsFunc(classify.HostValues(string(data)), func(h string) bool { return !isLoopback(h) }) &&
-				!slices.ContainsFunc(base64Run.FindAllIndex(data, -1), func(r []int) bool {
-					_, text := decodeBase64Text(data[r[0]:r[1]])
-					return r[1]-r[0] <= maxEncodedRun && text
-				})
+				len(encodedParts(context.Background(), data, base64Run.FindAllIndex(data, -1))) == 0
 		}
 		s, e := off+i, off+i+len(pw)
 		off = e
