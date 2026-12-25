@@ -166,6 +166,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"database:\n  url: postgresql://app:fake@localhost/app\n  host: \"{{ db_host }}\"",
 		"const s = `\nDATABASE_URL=postgresql://app:fake@localhost/app\n`.replace(\"localhost\", \"db.acme.io\")",
 		"const s = `\nREDIS_URL=redis://app:fake@localhost/0\n`\n  .replace(\"localhost\", \"cache.acme.io\")",
+		"const tpl = `\nREDIS_URL=redis://app:fake@localhost/0\n`;\nwrite(tpl.replace(\"localhost\", \"cache.acme.io\"))",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nenv:\n  - name: PGHOSTADDR\n    valueFrom:\n      configMapKeyRef: {name: db, key: addr}",
 		`{"output":"DATABASE_URL=postgresql://app:fake@localhost/app\nenv:\n  - name: PGHOSTADDR\n    value: 203.0.113.7"}`,
 		"DATABASE_URL=postgresql://app:fake@localhost/app\necho " + base64.StdEncoding.EncodeToString([]byte("export PGHOST=db.acme.io")) + " | base64 -d | sh",
 		"DATABASE_URL=postgresql://app:fake@localhost/app\n" + wrapped76(base64.StdEncoding.EncodeToString([]byte("#"+strings.Repeat("a", 55)+"é\nPGHOSTADDR=203.0.113.7\n"))),

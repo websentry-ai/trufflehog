@@ -331,16 +331,12 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 	if hi == len(data) || ended {
 		return name, true
 	}
-	// A code span or template string ends at a backtick; what follows it on the line may extend it.
-	closed := func(at int) bool {
-		t := bytes.TrimLeft(data[at+1:], " \t\r\n")
+	if data[hi] == '`' { // an inline code span; a chained call after it, even on the next line, extends it
+		t := bytes.TrimLeft(data[hi+1:], " \t\r\n")
 		for bytes.HasPrefix(t, []byte(`\n`)) || bytes.HasPrefix(t, []byte(`\r`)) {
-			t = bytes.TrimLeft(t[2:], " \t\r\n") // a chained call may start the next line
+			t = bytes.TrimLeft(t[2:], " \t\r\n")
 		}
-		return len(t) == 0 || !continues(t[0])
-	}
-	if data[hi] == '`' {
-		return name, lo > 0 && data[lo-1] == '`' && closed(hi)
+		return name, lo > 0 && data[lo-1] == '`' && (len(t) == 0 || !continues(t[0]))
 	}
 	for {
 		if data[hi] == '\\' {
@@ -367,7 +363,7 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 			return name, true
 		}
 		if data[hi] == '`' {
-			return name, closed(hi)
+			return name, false // a multi-line template string; its variable may be rewritten anywhere
 		}
 	}
 }
