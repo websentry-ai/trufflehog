@@ -166,6 +166,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nsqlcmd -S db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts: [localhost, db.acme.io]",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n  - db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n\n  - db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'db.acme.io'))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', f\"db.{region}.acme.io\"))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', prod_host))",
@@ -425,6 +426,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		"maxmind = path == \"//geo\" ? // pick\n  dbipCountryCodes :\n  fallback":            false,
 		"maxmind = live ? /* pick */\n  dbipCountryCodes :\n  fallback":                      false,
 		"maxmindAsn: 13977\ndbipCountryCodes: FL":                                            true,
+		"maxmind_license_key = {\"dbipCountryCodes\": true}":                                 false,
 		"maxmind: {\n  dbipCountryCodes: FL\n}":                                              true,
 		"geoip(prod ?\n  dbipCountryCodes : other)":                                          false,
 	} {

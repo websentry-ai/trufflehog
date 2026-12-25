@@ -181,7 +181,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if !rule.match(f.raw) {
 		return false, ""
 	}
-	if rule.nameShaped && !standsAsName(data, f.raw) {
+	if rule.nameShaped && (!standsAsName(data, f.raw) || keyLabelled(data, f.raw)) {
 		return false, ""
 	}
 	if rule.vetoable && credentialVetoed(data, f.raw) {
@@ -259,10 +259,10 @@ func endsWithWord(text []byte, words ...string) bool {
 }
 
 // importItem reports whether text ends inside an import or export list: back over names, commas and spaces to a { that
-// follows the keyword, within 4 KiB.
+// follows the keyword.
 func importItem(text []byte) bool {
 	braced := false
-	for n := len(text); n > 0 && len(text)-n < 4096; {
+	for n := len(text); n > 0; {
 		switch b := text[n-1]; {
 		case b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == ',':
 			n--

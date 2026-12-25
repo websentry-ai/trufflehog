@@ -536,7 +536,7 @@ var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|
 
 // yamlItem marks a host value taken from a YAML block list; nextYamlItem reads that list's following items, at its indent.
 var yamlItem = regexp.MustCompile(`\n([ \t]*)-[ \t]`)
-var nextYamlItem = regexp.MustCompile(`^["']?[ \t]*\r?\n([ \t]*)-[ \t]+["']?([^\s"',#]+)`)
+var nextYamlItem = regexp.MustCompile(`^["']?(?:[ \t]*\r?\n)+([ \t]*)-[ \t]+["']?([^\s"',#]+)`)
 
 // lineComment is a YAML or shell comment: a # after a blank, to the end of its line.
 var lineComment = regexp.MustCompile(`(?m)[ \t]+#[^\r\n]*$`)
