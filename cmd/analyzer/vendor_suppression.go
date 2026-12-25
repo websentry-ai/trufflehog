@@ -281,7 +281,7 @@ func importItem(text []byte) bool {
 				return true
 			}
 			n = w
-		case b == '/' && n > 1 && text[n-2] == '*': // a /* comment */
+		case b == '/' && n-2 >= lo && text[n-2] == '*': // a /* comment */
 			if c := bytes.LastIndex(text[lo:n-2], []byte("/*")); c >= 0 {
 				n = lo + c
 				continue
@@ -504,6 +504,13 @@ func proseBefore(text []byte) bool {
 	}
 	if text = bytes.TrimRight(text, " \t"); len(text) == 0 || strings.IndexByte(";.!", text[len(text)-1]) >= 0 {
 		return true
+	}
+	if text[len(text)-1] == ':' { // a capitalised label that opens its line (Example:, For tests:)
+		i := len(text) - 1
+		for i > 0 && len(text)-i < 64 && (text[i-1] == ' ' || 'a' <= text[i-1]|0x20 && text[i-1]|0x20 <= 'z') {
+			i--
+		}
+		return (i == 0 || text[i-1] == '\n') && 'A' <= text[i] && text[i] <= 'Z'
 	}
 	n := len(text)
 	for n > 0 && isIdentByte(text[n-1]) {

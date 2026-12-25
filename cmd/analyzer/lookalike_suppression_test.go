@@ -60,6 +60,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"escaped jdbc":       `{"output":"Tests set ` + "`" + `JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app` + "`" + `."}`,
 		"shell jdbc":         "Tests set `export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;` before they start.",
 		"end of sentence":    "Point it at `DATABASE_URL = \"postgresql://app:fake@localhost/app\"`.",
+		"label":              "Example: `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
+		"label on a line":    "Setup notes\nFor tests: `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
 		"json end":           `{"output":"Run with ` + "`" + `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` + "`" + `"}`,
 		"keyword argument":   "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; then `build_settings(data_root=\"\", db_url=_UNREACHABLE_DB_URL, cache=None)`",
 		"ipv6 host and port": "Tests set `DATABASE_URL=postgresql://app:unused@[::1]:5432/none` and `DB_ADDRESS=\"[::1]:5432\"`.",
@@ -231,6 +233,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DB_URL = \"postgresql://app:fake@localhost/app\"`; then `connect(dsn=DB_URL, host=(\"db.acme.io\"))`",
 		"writeEnv `REDIS_URL=redis://app:fake@localhost/0`;",
 		"const env = remote ? cloudEnv :\n`REDIS_URL=redis://app:fake@localhost/0`;",
+		"const env = remote ? cloudEnv : `REDIS_URL=redis://app:fake@localhost/0`;",
+		"const cfg = {\n  env: `REDIS_URL=redis://app:fake@localhost/0`\n}",
+		"cfg := Config{Env: `REDIS_URL=redis://app:fake@localhost/0`}",
 		"const out = writeEnv `REDIS_URL=redis://app:fake@localhost/0`",
 		"```\nDATABASE_URL=postgresql://app:unused@127.0.0.1:1/none\n```",
 		"`a` DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none `b`",
@@ -506,6 +511,11 @@ func TestLookalike_LabelKeepsANameInKeyPosition(t *testing.T) {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: raw}, text)
 		require.False(t, got, c[1])
 	}
+}
+
+// The import walk's 4 KiB window may start inside a closing */; that must not panic.
+func TestImportItemWindowStartsInsideACommentEnd(t *testing.T) {
+	require.NotPanics(t, func() { importItem([]byte("*/" + strings.Repeat(" ", 4095))) })
 }
 
 // Many logins in one text are each read once, so the check stays linear.
