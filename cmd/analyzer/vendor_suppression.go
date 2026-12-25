@@ -218,17 +218,21 @@ func labelledBy(data []byte, raw string, window int, isLabel func(before string)
 			break
 		}
 		pos := off + i
-		lo := pos
-		for n := 0; n < window && lo > 0; n++ { // in characters, as detectors count their keyword prefix
-			_, size := utf8.DecodeLastRune(data[:lo])
-			lo -= size
-		}
-		if isLabel(string(data[lo:pos])) {
+		if isLabel(string(data[charsBefore(data, pos, window):pos])) {
 			return true
 		}
 		off = pos + 1
 	}
 	return false
+}
+
+// charsBefore returns where the n characters before data[pos] start, as detectors count their keyword prefix.
+func charsBefore(data []byte, pos, n int) int {
+	for ; n > 0 && pos > 0; n-- {
+		_, size := utf8.DecodeLastRune(data[:pos])
+		pos -= size
+	}
+	return pos
 }
 
 // distinctiveKeyPrefixes mark keys that cannot be an ID or SHA, so a URL cannot
@@ -314,10 +318,10 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		} else if s > 0 && (isIdentByte(data[s-1]) || strings.IndexByte(":/=>", data[s-1]) >= 0) && (e == len(data) || !isIdentByte(data[e])) ||
 			e < len(data) && data[e] == '@' {
 			return false // glued after other text, an assignment or into a login (-pfake, X=fake, app:fake, app/fake@db, ACL >fake), it may be another password
-		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[max(0, s-2*credentialContextWindow):s])) {
+		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[charsBefore(data, s, 2*credentialContextWindow):s])) {
 			return false // a word after a password label or flag (PASSWORD=fake, -p fake) may be another password
-		} else if s > 0 && e < len(data) && strings.IndexByte(`"'`, data[s-1]) >= 0 && data[e] == data[s-1] {
-			return false // a quoted word may be a password argument (connect("db.acme.io", "app", "fake"))
+		} else if s > 0 && e < len(data) && strings.IndexByte("\"'`", data[s-1]) >= 0 && data[e] == data[s-1] {
+			return false // a quoted word may be a password argument (connect("db.acme.io", "app", "fake"), login app / `fake`)
 		}
 	}
 }
@@ -339,19 +343,31 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 	for bytes.HasPrefix(t, []byte(`\n`)) || bytes.HasPrefix(t, []byte(`\r`)) {
 		t = bytes.TrimLeft(t[2:], " \t\r\n")
 	}
-	// prose punctuation after the span (`KEY = url`. or `KEY = url`, and) does not carry it on; .replace( or , ".io" does
-	punct := len(t) > 0 && (t[0] == '.' || t[0] == ',') && (len(t) == 1 || t[1] == ' ' || t[1] == '\n' || t[0] == '.' && (t[1] == '\\' || t[1] == '"'))
-	return name, len(t) == 0 || punct || !continues(t[0])
+	// a sentence's full stop after the span (`KEY = url`. Then) does not carry it on; .replace( or .\n  replace( does
+	if len(t) > 0 && t[0] == '.' {
+		if len(t) == 1 || t[1] == '"' || t[1] == '}' {
+			return name, true
+		}
+		u := bytes.TrimLeft(t[1:], " \t\r\n")
+		for bytes.HasPrefix(u, []byte(`\n`)) || bytes.HasPrefix(u, []byte(`\r`)) {
+			u = bytes.TrimLeft(u[2:], " \t\r\n")
+		}
+		return name, len(u) < len(t)-1 && (len(u) == 0 || u[0] >= 'A' && u[0] <= 'Z')
+	}
+	return name, len(t) == 0 || !continues(t[0])
 }
 
 // inlineSpan reports whether data[lo:hi] is the content of an inline code span: single backticks around it, the
-// opening one after a space or punctuation, and no space just inside them (the prose between two spans has one).
+// opening one after a space or prose punctuation, not code (= ` ( ` [ ` , ` { ` + ` return `: a template literal or
+// raw string), and no space just inside them (the prose between two spans has one).
 func inlineSpan(data []byte, lo, hi int) bool {
 	if lo == 0 || hi <= lo || hi == len(data) || data[lo-1] != '`' || data[hi] != '`' {
 		return false
 	}
 	space := func(b byte) bool { return b == ' ' || b == '\t' }
-	return (lo < 2 || data[lo-2] != '`' && !isIdentByte(data[lo-2])) && (hi+1 == len(data) || data[hi+1] != '`') &&
+	before := bytes.TrimRight(data[:lo-1], " \t")
+	code := len(before) > 0 && strings.IndexByte("=([,{+", before[len(before)-1]) >= 0 || bytes.HasSuffix(before, []byte("return"))
+	return !code && (lo < 2 || data[lo-2] != '`' && !isIdentByte(data[lo-2])) && (hi+1 == len(data) || data[hi+1] != '`') &&
 		!space(data[lo]) && !space(data[hi-1])
 }
 

@@ -194,6 +194,12 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none",
 		"export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;",
 		"Use `DB = \"postgresql://app:fake@localhost/app\"`.replace(\"localhost\", \"db.acme.io\")",
+		"const env = `DATABASE_URL=postgresql://app:fake@localhost/app`;\nfs.writeFileSync('.env', env.replace('localhost', 'db.acme.io'))",
+		"write([`DATABASE_URL=postgresql://app:fake@localhost`, '.acme.io/app'].join(''))",
+		"Use `DATABASE_URL=postgresql://app:fake@localhost`, '.acme.io/app'",
+		"See `DATABASE_URL=postgresql://app:fake@localhost/app`.\n  replace('localhost', 'db.acme.io')",
+		"Set `DB_URL=postgresql://app:invalid@localhost/app`. Prod (db.acme.io) login is app / `invalid` too.",
+		"PASSWORD = /* 本番環境の管理者用パスワードです */ invalid\nTests set `DB=postgresql://app:invalid@127.0.0.1/app`.",
 		"```\nDATABASE_URL=postgresql://app:unused@127.0.0.1:1/none\n```",
 		"`a` DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none `b`",
 		"``DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none``",
@@ -274,7 +280,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A longer name starting with the word, repeated logins and JSON-encoded output are fine.
 	require.True(t, local("unused", "# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("invalid", "error: invalid input\nDB=postgresql://app:invalid@127.0.0.1/app"))
-	require.True(t, local("fake", `{"output":"Set `+"`"+`\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\"`+"`"+`, and DEBUG."}`))
+	require.True(t, local("fake", `{"output":"Set `+"`"+`\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\"`+"`"+`. Then DEBUG."}`))
 	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nDATABASE_URL=postgresql://app:fake@localhost/app\nDEBUG=1"))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("fake", "REDIS_URL=redis://broker:fake@localhost/0"))
