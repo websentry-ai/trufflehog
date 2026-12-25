@@ -223,8 +223,8 @@ func standsAsName(data []byte, raw string) bool {
 }
 
 // keyStart reports whether text ends where a key or assigned name starts: the text's start, a { or , of a mapping,
-// let/const/var, or a line whose last non-blank line before it has no ? and ends in { , [ or ; or is a plain key: value
-// line. After anything else (cond ?, a +, a comment) a name before : may be a ternary branch, so it is not taken as a key.
+// let/const/var, or a line whose last non-blank, non-comment line before it has no ? and ends in { , [ or ; or is a
+// plain key: value line. After anything else (cond ?, a +, a comment) a name before : may be a ternary branch, so it is not taken as a key.
 func keyStart(text []byte) bool {
 	text = bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(text, `"'`), []byte(`\`)), " \t")
 	if len(text) == 0 || strings.IndexByte("{,", text[len(text)-1]) >= 0 {
@@ -235,16 +235,23 @@ func keyStart(text []byte) bool {
 			prev = text[:len(text)-2]
 		}
 		prev = bytes.TrimRight(prev, " \t\r\n")
-		window := prev[max(len(prev)-4096, 0):] // a line read back at most 4 KiB keeps many keys linear
-		start := bytes.LastIndexByte(window, '\n') + 1
-		if e := bytes.LastIndex(window[start:], []byte(`\n`)); e >= 0 {
-			start += e + 2
+		floor := max(len(prev)-4096, 0) // reading back at most 4 KiB keeps many keys linear
+		for {
+			window := prev[min(floor, len(prev)):]
+			start := bytes.LastIndexByte(window, '\n') + 1
+			if e := bytes.LastIndex(window[start:], []byte(`\n`)); e >= 0 {
+				start += e + 2
+			}
+			if start == 0 && len(window) < len(prev) {
+				return false // too long a line to tell
+			}
+			line := window[start:]
+			if c := bytes.TrimLeft(line, " \t"); len(line) < len(prev) && (bytes.HasPrefix(c, []byte("//")) || bytes.HasPrefix(c, []byte("#"))) {
+				prev = bytes.TrimRight(bytes.TrimSuffix(prev[:len(prev)-len(line)], []byte(`\n`)), " \t\r\n") // a comment line: look past it
+				continue
+			}
+			return len(prev) == 0 || bytes.IndexByte(line, '?') < 0 && (strings.IndexByte("{,[;", prev[len(prev)-1]) >= 0 || mappingLine.Match(line))
 		}
-		if start == 0 && len(window) < len(prev) {
-			return false // too long a line to tell
-		}
-		line := window[start:]
-		return len(prev) == 0 || bytes.IndexByte(line, '?') < 0 && (strings.IndexByte("{,[;", prev[len(prev)-1]) >= 0 || mappingLine.Match(line))
 	}
 	return endsWithWord(text, "let", "const", "var")
 }
@@ -466,6 +473,10 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 		call := w < len(u) && strings.IndexByte("(.[", u[w]) >= 0 // .\n  Replace("localhost", …)
 		return name, len(u) < len(t)-1 && (len(u) == 0 || u[0] >= 'A' && u[0] <= 'Z' && !call)
 	}
+	// a sentence's comma (`KEY = url`, then run) does not carry it on; a further argument (, opts) or (, new X) does
+	if m := proseComma.FindSubmatch(t); m != nil && !slices.Contains(codeKeywords, string(m[1])) {
+		return name, true
+	}
 	jsonEnd := len(t) > 0 && t[0] == '"' && (len(t) == 1 || strings.IndexByte("},]", t[1]) >= 0) // `KEY = url`"}
 	return name, len(t) == 0 || jsonEnd || !continues(t[0])
 }
@@ -536,6 +547,9 @@ func proseBefore(text []byte) bool {
 
 // codeKeywords lead into an expression, so a backtick after them opens a template.
 var codeKeywords = []string{"return", "yield", "await", "throw", "default", "case", "typeof", "new", "in", "of"}
+
+// proseComma is a comma after a span followed by two words.
+var proseComma = regexp.MustCompile(`^,[ \t]+([A-Za-z]+)[ \t]+[A-Za-z]`)
 
 // continues reports a byte that carries an expression on from the text before it: an operator, a join's comma or a literal.
 func continues(b byte) bool { return strings.IndexByte(`+*/%.|&?<,"'`, b) >= 0 }
