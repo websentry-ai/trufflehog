@@ -280,7 +280,7 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // reaches nothing a leak could expose. Anywhere else (an .env line, a code block) code may send it on, so it is reported.
 // Anything that may send it elsewhere keeps the finding too: text after the span carrying it on, its name used other
 // than as a keyword argument, a host key or flag naming another machine, or readable base64 (accepted limit: a loopback
-// that reaches a remote database through a tunnel or a remapped localhost).
+// that reaches a remote database through a tunnel, a remapped localhost, a service file or a later rewrite of the file).
 // Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
 // follow a password label or flag or be glued to other text.
 func dummyLogin(f analyzeResult, data []byte) bool {
@@ -357,18 +357,33 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 	return name, len(t) == 0 || !continues(t[0])
 }
 
-// inlineSpan reports whether data[lo:hi] is the content of an inline code span: single backticks around it, the
-// opening one after a space or prose punctuation, not code (= ` ( ` [ ` , ` { ` + ` return `: a template literal or
-// raw string), and no space just inside them (the prose between two spans has one).
+// inlineSpan reports whether data[lo:hi] is the content of an inline code span in prose: single backticks around it,
+// no space just inside them, and the opening one at a line's start or after a word (not a code keyword) or a sentence's
+// ; . ! and a space. After anything else (= ( ? : => &&) it is a template literal or raw string in code.
 func inlineSpan(data []byte, lo, hi int) bool {
-	if lo == 0 || hi <= lo || hi == len(data) || data[lo-1] != '`' || data[hi] != '`' {
+	if lo == 0 || hi <= lo || hi == len(data) || data[lo-1] != '`' || data[hi] != '`' || hi+1 < len(data) && data[hi+1] == '`' {
 		return false
 	}
 	space := func(b byte) bool { return b == ' ' || b == '\t' }
-	before := bytes.TrimRight(data[:lo-1], " \t")
-	code := len(before) > 0 && strings.IndexByte("=([,{+", before[len(before)-1]) >= 0 || bytes.HasSuffix(before, []byte("return"))
-	return !code && (lo < 2 || data[lo-2] != '`' && !isIdentByte(data[lo-2])) && (hi+1 == len(data) || data[hi+1] != '`') &&
-		!space(data[lo]) && !space(data[hi-1])
+	if space(data[lo]) || space(data[hi-1]) {
+		return false
+	}
+	before := data[:lo-1]
+	if len(before) == 0 || before[len(before)-1] == '\n' || bytes.HasSuffix(before, []byte(`\n`)) {
+		return true
+	}
+	if !space(before[len(before)-1]) {
+		return false
+	}
+	if before = bytes.TrimRight(before, " \t"); len(before) == 0 || strings.IndexByte(";.!", before[len(before)-1]) >= 0 {
+		return true
+	}
+	n := len(before)
+	for n > 0 && isIdentByte(before[n-1]) {
+		n--
+	}
+	word := string(before[n:])
+	return word != "" && !slices.Contains([]string{"return", "yield", "await", "throw", "default", "case", "typeof"}, word)
 }
 
 // continues reports a byte that carries an expression on from the text before it: an operator, a join's comma or a literal.
