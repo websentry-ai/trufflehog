@@ -528,8 +528,8 @@ func LoginAssignment(text string) (name, url string, ended, ok bool) {
 }
 
 // hostValuePat finds a host named by a key, keyword argument or flag (DB_HOST=, dbHost:, PGHOST=, hostaddr=, DB_SERVER=, endpoint:,
-// -h, --host, --server), with its value on the same line or the next indented one.
-var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.-])((?i)[\w.-]*(?:host(?:name)?|addr|server|endpoint))\\?["']?[ \t]*[:=]|(?:^|\s)(?:-h|--host|--server)(?:[ \t]+|=)?)` +
+// env["PGHOST"] =, -h, --host, --server), with its value on the same line or the next indented one.
+var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.-])((?i)[\w.-]*(?:host(?:name)?|addr|server|endpoint))\\?["']?\]?[ \t]*[:=]|(?:^|\s)(?:-h|--host|--server)(?:[ \t]+|=)?)` +
 	`[ \t]*(?:\r?\n[ \t]+)?\\?["']?(\[[0-9A-Fa-f:.]+\]|[^\s"'\\,;(){}\[\]]+)`)
 
 // HostValues returns every host that a key, keyword argument or flag in text names. A URL's own localhost:port is not one.

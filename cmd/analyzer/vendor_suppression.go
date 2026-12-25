@@ -370,8 +370,11 @@ func unitAround(data []byte, at int) (lo, hi int) {
 	return lo, hi
 }
 
-// nameReused reports name used anywhere but in a line or code span assigning it the same local login.
+// nameReused reports name used anywhere but in a line or code span assigning it the same local login. A dotted
+// name (process.env.DATABASE_URL) is traced by its last part, which a subscript (env["DATABASE_URL"]) also reaches.
 func nameReused(data []byte, name, pw string) bool {
+	last := func(n string) string { return n[strings.LastIndexByte(n, '.')+1:] }
+	name = last(name)
 	for off := 0; ; {
 		i := bytes.Index(data[off:], []byte(name))
 		if i < 0 {
@@ -383,7 +386,7 @@ func nameReused(data []byte, name, pw string) bool {
 			continue
 		}
 		lo, hi := unitAround(data, s)
-		if n, ok := localLoginUnit(data, lo, hi, pw); !ok || n != name {
+		if n, ok := localLoginUnit(data, lo, hi, pw); !ok || last(n) != name {
 			return true
 		}
 		off = hi

@@ -139,6 +139,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DB=mysql://app:invalid@localhost/app # production: mysql://app:invalid@db.acme.io/app",
 		"DSN=postgresql://app:fake@localhost/app\nPGHOSTADDR=203.0.113.7",
 		"LOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", LOCAL_DB)",
+		"process.env.DATABASE_URL = \"postgresql://app:fake@localhost/app\"\nconnect(process.env[\"DATABASE_URL\"].replace(\"localhost\", \"db.acme.io\"))",
+		"DSN = \"postgresql://app:fake@localhost/app\"\nos.environ[\"PGHOSTADDR\"] = \"203.0.113.7\"",
 		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
 		// Outside a line or code span that only assigns it, a login is reported.
 		"see [db](postgresql://app:unused@localhost/app)",
