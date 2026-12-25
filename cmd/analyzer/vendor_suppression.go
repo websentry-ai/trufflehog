@@ -224,8 +224,18 @@ func standsAsName(data []byte, raw string) bool {
 // mapping, or let/const/var. After anything else (cond ? name : other) a name before : is a value.
 func keyStart(text []byte) bool {
 	text = bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(text, `"'`), []byte(`\`)), " \t")
-	if len(text) == 0 || strings.IndexByte("{,\n", text[len(text)-1]) >= 0 || bytes.HasSuffix(text, []byte(`\n`)) {
+	if len(text) == 0 || strings.IndexByte("{,", text[len(text)-1]) >= 0 {
 		return true
+	}
+	if prev, ok := bytes.CutSuffix(text, []byte("\n")); ok || bytes.HasSuffix(text, []byte(`\n`)) {
+		if !ok {
+			prev = text[:len(text)-2]
+		}
+		// a line carrying an expression on (cond ?, a +, or cond ? a :) makes this line a branch, not a key
+		prev = bytes.TrimRight(prev, " \t\r")
+		line := prev[max(bytes.LastIndexByte(prev, '\n'), 0):]
+		return len(prev) == 0 || strings.IndexByte("?|&+-*/=<>", prev[len(prev)-1]) < 0 &&
+			!(prev[len(prev)-1] == ':' && bytes.IndexByte(line, '?') >= 0)
 	}
 	n := len(text)
 	for n > 0 && isIdentByte(text[n-1]) {

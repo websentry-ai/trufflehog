@@ -406,6 +406,8 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		"const dbipCountryCodes = [\"FL\"] // maxmind":          true,
 		"geoip.client(482913, prod ? dbipCountryCodes : other)": false,
 		`geoip.client(482913, ok ? "dbipCountryCodes" : other)`: false,
+		"maxmind = live ?\n  dbipCountryCodes :\n  fallback":    false,
+		"geoip(prod ?\n  dbipCountryCodes : other)":             false,
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "MaxMindLicense", raw: "dbipCountryCodes"}, []byte(text))
 		require.Equal(t, want, got, text)
