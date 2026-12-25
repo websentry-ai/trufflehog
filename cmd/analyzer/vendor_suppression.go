@@ -232,12 +232,20 @@ func keyStart(text []byte) bool {
 			prev = text[:len(text)-2]
 		}
 		// a line carrying an expression on (cond ?, a +, or cond ? a :) makes this line a branch, not a key
-		prev = bytes.TrimRight(prev, " \t\r\n") // blank lines don't end the expression
-		line := prev[max(bytes.LastIndexByte(prev, '\n'), 0):]
-		if c := bytes.Index(line, []byte("//")); c > 0 && line[c-1] != ':' { // cond ? // note, not a URL
+		var line []byte
+		for { // blank lines and // comments don't end the expression
+			prev = bytes.TrimRight(prev, " \t\r\n")
+			line = prev[bytes.LastIndexByte(prev, '\n')+1:]
+			c := bytes.Index(line, []byte("//"))
+			if c < 0 || c > 0 && line[c-1] == ':' { // none, or a URL
+				break
+			}
 			prev, line = prev[:len(prev)-len(line)+c], line[:c]
+			if len(bytes.TrimSpace(line)) > 0 {
+				prev = bytes.TrimRight(prev, " \t")
+				break
+			}
 		}
-		prev = bytes.TrimRight(prev, " \t\r")
 		return len(prev) == 0 || strings.IndexByte("?|&+-*/=<>", prev[len(prev)-1]) < 0 &&
 			!(prev[len(prev)-1] == ':' && bytes.IndexByte(line, '?') >= 0)
 	}

@@ -534,6 +534,10 @@ func LoginAssignment(text string) (name, url string, ok bool) {
 var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|server)(?:s|name|_name)?|addr(?:ess)?|endpoints?|brokers?|[_.-]ip)|ip)(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*(?:,|\r?\n)[ \t]*value(?:From)?[ \t]*:)|(?:^|\s)(?:-h|-S|--host|--server|--ip)(?:[ \t]+|=)?)` +
 	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?\(?[ \t]*\\?["']?(\{[^\r\n]*?\}+|\[[^\]\r\n]*\][^\s"'\\;(){}]*|[^\s"'\\;(){}\[\]]+)`)
 
+// yamlItem marks a host value taken from a YAML block list; nextYamlItem reads that list's following items.
+var yamlItem = regexp.MustCompile(`\n[ \t]*-[ \t]`)
+var nextYamlItem = regexp.MustCompile(`^["']?[ \t]*(?:#[^\r\n]*)?\r?\n[ \t]*-[ \t]+["']?([^\s"',#]+)`)
+
 // escapedBreaks reads a JSON-escaped line break as the break it stands for.
 var escapedBreaks = strings.NewReplacer(`\r\n`, "\n", `\n`, "\n")
 
@@ -544,9 +548,21 @@ var dockerEnv = regexp.MustCompile(`(?m)^([ \t]*ENV[ \t]+[\w.-]+)[ \t]+`)
 func HostValues(text string) []string {
 	var hosts []string
 	text = dockerEnv.ReplaceAllString(lineJoiner.Replace(escapedBreaks.Replace(text)), "$1=")
-	for _, m := range hostValuePat.FindAllStringSubmatch(text, -1) {
-		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
-			for _, h := range strings.Split(m[2], ",") {
+	for _, i := range hostValuePat.FindAllStringSubmatchIndex(text, -1) {
+		m := []string{text[i[0]:i[1]], text[max(i[2], 0):max(i[3], 0)], text[i[4]:i[5]]}
+		// localhost:5432 is a URL's own port; a quoted 'localhost', 'db.acme.io' rewrites it to a host
+		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") || strings.ContainsAny(text[i[3]:i[3]+1], `"'\`) {
+			values := []string{m[2]}
+			if yamlItem.MatchString(m[0]) { // the rest of a YAML block list
+				for rest := text[i[1]:]; ; {
+					n := nextYamlItem.FindStringSubmatch(rest)
+					if n == nil {
+						break
+					}
+					values, rest = append(values, n[1]), rest[len(n[0]):]
+				}
+			}
+			for _, h := range strings.Split(strings.Join(values, ","), ",") {
 				if h = strings.Trim(h, " \t\"'"); !strings.Contains(h, "]:") {
 					h = strings.Trim(h, "[]") // a list bracket, not [::1]:5432
 				}
