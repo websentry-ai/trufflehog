@@ -166,6 +166,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nsqlcmd -S db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts: [localhost, db.acme.io]",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n  - db.acme.io",
+		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, application_name=\"batch #1\", host=\"db.acme.io\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n\n  - db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'db.acme.io'))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', f\"db.{region}.acme.io\"))",
@@ -503,6 +504,22 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 	records := strings.Repeat("- hosts:\n    - localhost\n", 20_000)
 	t0 = time.Now()
 	require.Len(t, classify.HostValues(records), 20_000)
+	require.Less(t, time.Since(t0), 2*time.Second)
+	// Many distinct names in one long import list each read back at most 4 KiB.
+	name := func(i int) string { // RecentTomorrowForecastsCardVabcd: a distinct identifier per i
+		return fmt.Sprintf("RecentTomorrowForecastsCardV%c%c%c%c", 'a'+i/17576%26, 'a'+i/676%26, 'a'+i/26%26, 'a'+i%26)
+	}
+	var names strings.Builder
+	names.WriteString("import {\n")
+	for i := range 20_000 {
+		names.WriteString("  " + name(i) + ",\n")
+	}
+	list := []byte(names.String())
+	t0 = time.Now()
+	for i := 19_000; i < 20_000; i++ {
+		got, _ := decideVendorSuppression(analyzeResult{EntityType: "TomorrowIO", raw: name(i)}, list)
+		require.False(t, got, "past 4 KiB from its import keyword a name is not read as an import")
+	}
 	require.Less(t, time.Since(t0), 2*time.Second)
 	// Each distinct name is traced through the text, so a text with many names keeps the finding.
 	var many strings.Builder

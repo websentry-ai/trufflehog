@@ -259,10 +259,10 @@ func endsWithWord(text []byte, words ...string) bool {
 }
 
 // importItem reports whether text ends inside an import or export list: back over names, commas and spaces to a { that
-// follows the keyword.
+// follows the keyword, within 4 KiB so many distinct names stay linear.
 func importItem(text []byte) bool {
 	braced := false
-	for n := len(text); n > 0; {
+	for n := len(text); n > 0 && len(text)-n < 4096; {
 		switch b := text[n-1]; {
 		case b == ' ' || b == '\t' || b == '\r' || b == '\n' || b == ',':
 			n--

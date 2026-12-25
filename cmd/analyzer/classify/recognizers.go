@@ -538,8 +538,8 @@ var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|
 var yamlItem = regexp.MustCompile(`\n([ \t]*)-[ \t]`)
 var nextYamlItem = regexp.MustCompile(`^["']?(?:[ \t]*\r?\n)+([ \t]*)-[ \t]+["']?([^\s"',#]+)`)
 
-// lineComment is a YAML or shell comment: a # after a blank, to the end of its line.
-var lineComment = regexp.MustCompile(`(?m)[ \t]+#[^\r\n]*$`)
+// lineComment is a YAML or shell comment: a # after a blank and no quote, to the end of its line.
+var lineComment = regexp.MustCompile(`(?m)^([^"'\r\n#]*?)[ \t]+#[^\r\n]*$`)
 
 // escapedBreaks reads a JSON-escaped line break as the break it stands for.
 var escapedBreaks = strings.NewReplacer(`\r\n`, "\n", `\n`, "\n")
@@ -552,7 +552,7 @@ var dockerEnv = regexp.MustCompile(`(?m)^([ \t]*ENV[ \t]+[\w.-]+)[ \t]+`)
 func HostValues(text string) []string {
 	var hosts []string
 	text = dockerEnv.ReplaceAllString(lineJoiner.Replace(escapedBreaks.Replace(text)), "$1=")
-	text = lineComment.ReplaceAllString(text, "")
+	text = lineComment.ReplaceAllString(text, "$1")
 	for _, i := range hostValuePat.FindAllStringSubmatchIndex(text, -1) {
 		m := []string{text[i[0]:i[1]], text[max(i[2], 0):max(i[3], 0)], text[i[4]:i[5]]}
 		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
