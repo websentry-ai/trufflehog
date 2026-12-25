@@ -510,24 +510,22 @@ func IsKeyLabel(before string) bool {
 // lineJoiner reads a shell line continuation (backslash, newline) as the space it stands for.
 var lineJoiner = strings.NewReplacer("\\\r\n", " ", "\\\n", " ")
 
-// loginAssignmentPat is a line or code span that only assigns a URL to a name: KEY=<url>, export KEY="<url>",
-// "key": "<url>", or the same inside one JSON string ({"output":"KEY=\"<url>\"), with a trailing , or ;.
-var loginAssignmentPat = regexp.MustCompile(`^\s*(?:\{?\s*"[\w.-]+"\s*:\s*")?\s*\{?\s*(?:(?:export|const|let|var)\s+|-\s+)?` +
-	quotedOrBare(`([A-Za-z_](?:[\w.-]*\w)?)`) + `\s*(?::=|[:=])\s*` + quotedOrBare(`([A-Za-z][\w+.:-]*://[^\s"'\\]+)`) +
-	`((?:\\?["']|[\s,;}\]])*)$`)
+// loginAssignmentPat is code that only assigns a URL to a name: KEY = "<url>", const KEY = '<url>', "key": "<url>", KEY=<url>;.
+var loginAssignmentPat = regexp.MustCompile(`^\s*(?:(?:export|const|let|var)\s+)?` + quotedOrBare(`([A-Za-z_](?:[\w.-]*\w)?)`) +
+	`\s*(?::=|[:=])\s*` + quotedOrBare(`([A-Za-z][\w+.:-]*://[^\s"'\\]+)`) + `\s*;?\s*$`)
 
 // quotedOrBare matches group in matching quotes (escaped, double or single) or bare, as four alternative groups.
 func quotedOrBare(group string) string {
 	return `(?:\\"` + group + `\\"|"` + group + `"|'` + group + `'|` + group + `)`
 }
 
-// LoginAssignment returns the name and URL a line or code span assigns, and whether it ends the statement (, or ;).
-func LoginAssignment(text string) (name, url string, ended, ok bool) {
+// LoginAssignment returns the name and URL that text only assigns.
+func LoginAssignment(text string) (name, url string, ok bool) {
 	m := loginAssignmentPat.FindStringSubmatch(text)
 	if m == nil {
-		return "", "", false, false
+		return "", "", false
 	}
-	return strings.Join(m[1:5], ""), strings.Join(m[5:9], ""), strings.ContainsAny(m[9], ",;"), true
+	return strings.Join(m[1:5], ""), strings.Join(m[5:9], ""), true
 }
 
 // hostValuePat finds the hosts a key, keyword argument or flag names (DB_HOST=, dbHost:, PGHOSTADDR=, DB_ADDRESS=, HOST_NAME=,

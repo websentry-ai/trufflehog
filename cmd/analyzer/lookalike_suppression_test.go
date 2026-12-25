@@ -44,24 +44,24 @@ func scanTypes(s *scanner, text string) []string {
 func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	s := lookalikeScanner(t)
 	dropped := map[string]string{
-		"unused password":    "_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'",
-		"no username":        "DATABASE_URL=postgresql://:unused@127.0.0.1:1/none",
-		"fake password":      "DATABASE_URL=postgresql://admin:fake@127.0.0.1:5432/app",
-		"invalid password":   "DATABASE_URL=mysql://svc:invalid@localhost/app",
-		"driver scheme":      "DATABASE_URL=postgresql+asyncpg://console:unused@127.0.0.1:5432/app",
-		"jdbc":               "JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app",
-		"mongodb":            "MONGO=mongodb://app:unused@localhost:27017/app",
-		"redis":              "REDIS_URL=redis://admin:fake@127.0.0.1:6379/0",
-		"ipv6 loopback":      "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
+		"unused password":    "Tests set `_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'` before they start.",
+		"no username":        "Tests set `DATABASE_URL=postgresql://:unused@127.0.0.1:1/none` before they start.",
+		"fake password":      "Tests set `DATABASE_URL=postgresql://admin:fake@127.0.0.1:5432/app` before they start.",
+		"invalid password":   "Tests set `DATABASE_URL=mysql://svc:invalid@localhost/app` before they start.",
+		"driver scheme":      "Tests set `DATABASE_URL=postgresql+asyncpg://console:unused@127.0.0.1:5432/app` before they start.",
+		"jdbc":               "Tests set `JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app` before they start.",
+		"mongodb":            "Tests set `MONGO=mongodb://app:unused@localhost:27017/app` before they start.",
+		"redis":              "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` before they start.",
+		"ipv6 loopback":      "Tests set `DATABASE_URL=postgresql://app:unused@[::1]:5432/none` before they start.",
 		"inline code span":   "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; `_document()` builds the app",
 		"escaped code span":  `{"output":"docstring; ` + "`" + `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"` + "`" + `; done"}`,
-		"compose list":       "environment:\n  - DATABASE_URL=postgresql://app:unused@localhost/app\n  - DB_HOST=localhost",
-		"jdbc ipv6":          "JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none",
-		"same username":      "DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none",
-		"escaped jdbc":       `{"output":"JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app"}`,
-		"shell jdbc":         "export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;",
+		"jdbc ipv6":          "Tests set `JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none` before they start.",
+		"same username":      "Tests set `DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none` before they start.",
+		"escaped jdbc":       `{"output":"Tests set ` + "`" + `JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app` + "`" + `."}`,
+		"shell jdbc":         "Tests set `export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;` before they start.",
+		"end of sentence":    "Point it at `DATABASE_URL = \"postgresql://app:fake@localhost/app\"`.",
 		"keyword argument":   "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; then `build_settings(data_root=\"\", db_url=_UNREACHABLE_DB_URL, cache=None)`",
-		"ipv6 host and port": "DATABASE_URL=postgresql://app:unused@[::1]:5432/none\nDB_ADDRESS=\"[::1]:5432\"",
+		"ipv6 host and port": "Tests set `DATABASE_URL=postgresql://app:unused@[::1]:5432/none` and `DB_ADDRESS=\"[::1]:5432\"`.",
 	}
 	cfg := defaultScannerConfig()
 	cfg.mode, cfg.vendorMode = suppressionEnforce, suppressionEnforce
@@ -179,7 +179,24 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DATABASE_URL=postgresql://app:fake@localhost/app\n" + wrapped76(base64.StdEncoding.EncodeToString([]byte("#"+strings.Repeat("a", 55)+"é\nPGHOSTADDR=203.0.113.7\n"))),
 		"REDIS_URL=redis://app:fake@localhost\nredis-cli -u \"$REDIS_URL-prod.cache.acme.io:6379/0\"",
 		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
-		// Outside a line or code span that only assigns it, a login is reported.
+		// Outside an inline code span in prose, code may send a login on, so it is reported.
+		"_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'",
+		"DATABASE_URL=postgresql://:unused@127.0.0.1:1/none",
+		"DATABASE_URL=postgresql://admin:fake@127.0.0.1:5432/app",
+		"DATABASE_URL=mysql://svc:invalid@localhost/app",
+		"DATABASE_URL=postgresql+asyncpg://console:unused@127.0.0.1:5432/app",
+		"JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app",
+		"MONGO=mongodb://app:unused@localhost:27017/app",
+		"REDIS_URL=redis://admin:fake@127.0.0.1:6379/0",
+		"DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
+		"environment:\n  - DATABASE_URL=postgresql://app:unused@localhost/app\n  - DB_HOST=localhost",
+		"JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none",
+		"DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none",
+		"export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;",
+		"Use `DB = \"postgresql://app:fake@localhost/app\"`.replace(\"localhost\", \"db.acme.io\")",
+		"```\nDATABASE_URL=postgresql://app:unused@127.0.0.1:1/none\n```",
+		"`a` DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none `b`",
+		"``DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none``",
 		"see [db](postgresql://app:unused@localhost/app)",
 		"urls: [postgresql://app:unused@127.0.0.1:1/none]",
 		`create_engine("postgresql://app:unused@127.0.0.1:1/none", echo=True)`,
@@ -199,8 +216,15 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		}
 		require.True(t, covered, secret)
 	}
+	// local checks text with each plain line holding a login quoted as a code span in prose, the one shape that is dropped.
 	local := func(raw, text string) bool {
-		return dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: raw}, []byte(text))
+		lines := strings.Split(text, "\n")
+		for i, l := range lines {
+			if strings.Contains(l, ":"+raw+"@") && !strings.ContainsAny(l, "`{") {
+				lines[i] = "see `" + l + "`"
+			}
+		}
+		return dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: raw}, []byte(strings.Join(lines, "\n")))
 	}
 	// A parameter, a second '@' or a longer path may hold the real password, so the login is kept.
 	for _, text := range []string{
@@ -250,7 +274,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	// A longer name starting with the word, repeated logins and JSON-encoded output are fine.
 	require.True(t, local("unused", "# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("invalid", "error: invalid input\nDB=postgresql://app:invalid@127.0.0.1/app"))
-	require.True(t, local("fake", `{"output":"{\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\",\n \"DEBUG\": true}"}`))
+	require.True(t, local("fake", `{"output":"Set `+"`"+`\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\"`+"`"+`, and DEBUG."}`))
 	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nDATABASE_URL=postgresql://app:fake@localhost/app\nDEBUG=1"))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("fake", "REDIS_URL=redis://broker:fake@localhost/0"))
@@ -262,8 +286,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("fake", "DB_HOST=localhost\nDATABASE_URL=postgresql://app:fake@localhost/app\nREDIS_HOST=localhost"))
 	require.True(t, local("fake", "url = \"redis://app:fake@localhost/0\"\nurl = \"redis://app:fake@localhost/1\""))
 	require.True(t, local("unused", strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 40)))
-	require.True(t, local("unused", `{"output":"DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\""}`))
-	require.True(t, local("unused", `{"output":"DATABASE_URL=postgresql:\/\/app:unused@localhost:5432\/app\n# cache\nREDIS_URL=redis:\/\/cache:6379"}`))
+	require.True(t, local("unused", `{"output":"Set `+"`"+`DB_URL = \"postgresql://app:unused@127.0.0.1:1/none\"`+"`"+`."}`))
+	require.True(t, local("unused", `{"output":"Set `+"`"+`DATABASE_URL=postgresql:\/\/app:unused@localhost:5432\/app`+"`"+`\n# cache\nREDIS_URL=redis:\/\/cache:6379"}`))
 }
 
 // Class and field names next to a vendor keyword are not that vendor's key.
@@ -405,22 +429,21 @@ func TestIsPlainUsername(t *testing.T) {
 
 // Many logins in one text are each read once, so the check stays linear.
 func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
-	for _, line := range []string{`"postgresql://app:fake@127.0.0.1" #`, "u = \"postgresql://app:fake@127.0.0.1\"\n"} {
+	for _, line := range []string{"see `u = \"postgresql://app:fake@127.0.0.1\"`; ", "see `u = \"postgresql://app:fake@127.0.0.1\"`\n"} {
 		text := []byte(strings.Repeat(line, 30_000))
 		t0 := time.Now()
-		dummy := dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, text)
+		require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, text))
 		require.Less(t, time.Since(t0), 2*time.Second)
-		require.Equal(t, strings.HasSuffix(line, "\n"), dummy, "every login on its own line is read")
 	}
 	// Many uses of the name on one long line read that line once.
-	uses := []byte("u = \"redis://app:fake@localhost\"\n" + strings.Repeat(`env["U"] = u; `, 100_000))
+	uses := []byte("see `u = \"redis://app:fake@localhost\"`\n" + strings.Repeat(`env["U"] = u; `, 100_000))
 	t0 := time.Now()
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, uses))
 	require.Less(t, time.Since(t0), 2*time.Second)
 	// Each distinct name is traced through the text, so a text with many names keeps the finding.
 	var many strings.Builder
 	for i := range 26_000 {
-		fmt.Fprintf(&many, "N%05d=postgresql://app:fake@localhost/app\n", i)
+		fmt.Fprintf(&many, "see `N%05d=postgresql://app:fake@localhost/app`\n", i)
 	}
 	t0 = time.Now()
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, []byte(many.String())))

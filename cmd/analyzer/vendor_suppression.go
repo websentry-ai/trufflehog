@@ -272,12 +272,11 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 }
 
 // dummyLogin reports a finding whose password is a never-working word (unused, fake, invalid) in a login to this
-// machine that a line or code span assigns whole (DATABASE_URL=postgresql://app:unused@127.0.0.1/none), which reaches
-// nothing a leak could expose. Anything that may send it elsewhere keeps the finding: other text beside it, a next
-// line that carries the expression on, its name used anywhere else, or a host key or flag naming
-// another machine, or text hidden in a base64 run that may do either (accepted limit: a loopback that reaches a remote
-// database whose real password is one of these words, through a tunnel, a remapped localhost or the file being copied
-// to another machine).
+// machine that an inline code span in prose only assigns (`DB_URL = "postgresql://app:unused@127.0.0.1/none"`), which
+// reaches nothing a leak could expose. Anywhere else (an .env line, a code block) code may send it on, so it is reported.
+// Anything that may send it elsewhere keeps the finding too: text after the span carrying it on, its name used other
+// than as a keyword argument, a host key or flag naming another machine, or readable base64 (accepted limit: a loopback
+// that reaches a remote database through a tunnel or a remapped localhost).
 // Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
 // follow a password label or flag or be glued to other text.
 func dummyLogin(f analyzeResult, data []byte) bool {
@@ -323,60 +322,43 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 	}
 }
 
-// localLoginUnit returns the name that data[lo:hi] assigns a local login with password pw to, when the unit holds
-// nothing else and, ending at a line break, the next line does not carry the expression on.
+// localLoginUnit returns the name that the inline code span data[lo:hi] (`KEY = "<url>"` in prose) assigns a local
+// login with password pw to, when nothing after the span carries the expression on. Anywhere else, code may send it on.
 func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
-	name, u, ended, ok := classify.LoginAssignment(strings.ReplaceAll(string(data[lo:hi]), `\/`, "/"))
+	if !inlineSpan(data, lo, hi) {
+		return "", false
+	}
+	name, u, ok := classify.LoginAssignment(strings.ReplaceAll(string(data[lo:hi]), `\/`, "/"))
 	if !ok {
 		return "", false
 	}
 	if p, local, ok := parseLogin(u); !ok || !local || p != pw {
 		return "", false
 	}
-	if hi == len(data) || ended {
-		return name, true
+	t := bytes.TrimLeft(data[hi+1:], " \t\r\n")
+	for bytes.HasPrefix(t, []byte(`\n`)) || bytes.HasPrefix(t, []byte(`\r`)) {
+		t = bytes.TrimLeft(t[2:], " \t\r\n")
 	}
-	if data[hi] == '`' { // an inline code span; a chained call after it, even on the next line, extends it
-		t := bytes.TrimLeft(data[hi+1:], " \t\r\n")
-		for bytes.HasPrefix(t, []byte(`\n`)) || bytes.HasPrefix(t, []byte(`\r`)) {
-			t = bytes.TrimLeft(t[2:], " \t\r\n")
-		}
-		return name, lo > 0 && data[lo-1] == '`' && (len(t) == 0 || !continues(t[0]))
+	// prose punctuation after the span (`KEY = url`. or `KEY = url`, and) does not carry it on; .replace( or , ".io" does
+	punct := len(t) > 0 && (t[0] == '.' || t[0] == ',') && (len(t) == 1 || t[1] == ' ' || t[1] == '\n' || t[0] == '.' && (t[1] == '\\' || t[1] == '"'))
+	return name, len(t) == 0 || punct || !continues(t[0])
+}
+
+// inlineSpan reports whether data[lo:hi] is the content of an inline code span: single backticks around it, the
+// opening one after a space or punctuation, and no space just inside them (the prose between two spans has one).
+func inlineSpan(data []byte, lo, hi int) bool {
+	if lo == 0 || hi <= lo || hi == len(data) || data[lo-1] != '`' || data[hi] != '`' {
+		return false
 	}
-	for {
-		if data[hi] == '\\' {
-			hi++ // an escaped break is two bytes
-		}
-		if hi++; hi >= len(data) {
-			return name, true
-		}
-		var next int
-		next, hi = unitAround(data, hi)
-		t := bytes.TrimLeft(data[next:hi], " \t")
-		t = bytes.TrimPrefix(t, []byte(`\`))
-		if len(t) > 0 && t[0] != '#' && !bytes.HasPrefix(t, []byte("//")) {
-			// + ".acme.io", .replace(…), ".acme.io", or a bare macro (DOMAIN_SUFFIX;)
-			n := 0
-			for n < len(t) && isIdentByte(t[n]) {
-				n++
-			}
-			rest := bytes.TrimLeft(t[n:], " \t")
-			macro := n > 0 && (len(rest) == 0 || strings.IndexByte(`;),"'`, rest[0]) >= 0)
-			return name, !macro && !continues(t[0])
-		}
-		if hi == len(data) {
-			return name, true
-		}
-		if data[hi] == '`' {
-			return name, false // a multi-line template string; its variable may be rewritten anywhere
-		}
-	}
+	space := func(b byte) bool { return b == ' ' || b == '\t' }
+	return (lo < 2 || data[lo-2] != '`' && !isIdentByte(data[lo-2])) && (hi+1 == len(data) || data[hi+1] != '`') &&
+		!space(data[lo]) && !space(data[hi-1])
 }
 
 // continues reports a byte that carries an expression on from the text before it: an operator, a join's comma or a literal.
 func continues(b byte) bool { return strings.IndexByte(`+*/%.|&?<,"'`, b) >= 0 }
 
-// unitAround returns the line or inline code span holding data[at], split at real or escaped line breaks and backticks.
+// unitAround returns the text between line breaks or backticks around data[at], split at real or escaped line breaks and backticks.
 func unitAround(data []byte, at int) (lo, hi int) {
 	escaped := func(i int) bool { return data[i] == '\\' && i+1 < len(data) && (data[i+1] == 'n' || data[i+1] == 'r') }
 	brk := func(i int) bool { return data[i] == '\n' || data[i] == '\r' || data[i] == '`' || escaped(i) }
@@ -387,7 +369,7 @@ func unitAround(data []byte, at int) (lo, hi int) {
 	return lo, hi
 }
 
-// nameReused reports name used anywhere but in a line or code span assigning it the same local login. A dotted
+// nameReused reports name used anywhere but in a code span assigning it the same local login or as a keyword argument. A dotted
 // name (process.env.DATABASE_URL) is traced by its last part, which a subscript (env["DATABASE_URL"]) also reaches.
 func nameReused(data []byte, name, pw string) bool {
 	last := func(n string) string { return n[strings.LastIndexByte(n, '.')+1:] }
@@ -451,6 +433,7 @@ func dummyCandidate(raw string) (string, bool) {
 // parseLogin reads a non-web connection string with a plain username, no path or a plain database
 // name, and no parameters where a real password could hide; local reports a host on this machine.
 func parseLogin(raw string) (pw string, local, ok bool) {
+	raw, _, _ = strings.Cut(raw, "`")                                 // a code span ends the URL
 	raw = strings.TrimRight(strings.ReplaceAll(raw, `\/`, "/"), ";,") // a shell statement's ; or a flow list's ,
 	if len(raw) > 5 && strings.EqualFold(raw[:5], "jdbc:") {
 		raw = raw[5:]
