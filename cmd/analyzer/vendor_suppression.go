@@ -352,38 +352,70 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 		for bytes.HasPrefix(u, []byte(`\n`)) || bytes.HasPrefix(u, []byte(`\r`)) {
 			u = bytes.TrimLeft(u[2:], " \t\r\n")
 		}
-		return name, len(u) < len(t)-1 && (len(u) == 0 || u[0] >= 'A' && u[0] <= 'Z')
+		w := 0
+		for w < len(u) && isIdentByte(u[w]) {
+			w++
+		}
+		call := w < len(u) && strings.IndexByte("(.[", u[w]) >= 0 // .\n  Replace("localhost", …)
+		return name, len(u) < len(t)-1 && (len(u) == 0 || u[0] >= 'A' && u[0] <= 'Z' && !call)
 	}
-	return name, len(t) == 0 || !continues(t[0])
+	jsonEnd := len(t) > 0 && t[0] == '"' && (len(t) == 1 || strings.IndexByte("},]", t[1]) >= 0) // `KEY = url`"}
+	return name, len(t) == 0 || jsonEnd || !continues(t[0])
 }
 
 // inlineSpan reports whether data[lo:hi] is the content of an inline code span in prose: single backticks around it,
-// no space just inside them, and the opening one at a line's start or after a word (not a code keyword) or a sentence's
-// ; . ! and a space. After anything else (= ( ? : => &&) it is a template literal or raw string in code.
+// no space just inside them, and prose before the opening one (see proseBefore). Elsewhere it is a template literal,
+// tagged template or raw string in code.
 func inlineSpan(data []byte, lo, hi int) bool {
 	if lo == 0 || hi <= lo || hi == len(data) || data[lo-1] != '`' || data[hi] != '`' || hi+1 < len(data) && data[hi+1] == '`' {
 		return false
 	}
 	space := func(b byte) bool { return b == ' ' || b == '\t' }
-	if space(data[lo]) || space(data[hi-1]) {
-		return false
+	return !space(data[lo]) && !space(data[hi-1]) && proseBefore(data[:lo-1])
+}
+
+// proseBefore reports whether text ends where prose can open a code span: a line after a blank line or one ending in
+// . : ; !, a sentence's ; . ! and a space, or a word (not a code keyword) and a space at the start of a line or
+// string ("Set `x`) or after more prose (Tests set `x`).
+// After = ( ? : => && or a word they lead to (= dedent `x`), a backtick opens a template in code.
+func proseBefore(text []byte) bool {
+	lineStart := func(t []byte) bool {
+		if len(t) > 0 && t[len(t)-1] == '\n' {
+			t = t[:len(t)-1]
+		} else if bytes.HasSuffix(t, []byte(`\n`)) {
+			t = t[:len(t)-2]
+		} else {
+			return false
+		}
+		t = bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(t, " \t\r"), []byte(`\r`)), " \t")
+		return len(t) == 0 || strings.IndexByte(".:;!\n", t[len(t)-1]) >= 0 || bytes.HasSuffix(t, []byte(`\n`))
 	}
-	before := data[:lo-1]
-	if len(before) == 0 || before[len(before)-1] == '\n' || bytes.HasSuffix(before, []byte(`\n`)) {
+	if len(text) == 0 || lineStart(text) {
 		return true
 	}
-	if !space(before[len(before)-1]) {
+	if text[len(text)-1] != ' ' && text[len(text)-1] != '\t' {
 		return false
 	}
-	if before = bytes.TrimRight(before, " \t"); len(before) == 0 || strings.IndexByte(";.!", before[len(before)-1]) >= 0 {
+	if text = bytes.TrimRight(text, " \t"); len(text) == 0 || strings.IndexByte(";.!", text[len(text)-1]) >= 0 {
 		return true
 	}
-	n := len(before)
-	for n > 0 && isIdentByte(before[n-1]) {
+	n := len(text)
+	for n > 0 && isIdentByte(text[n-1]) {
 		n--
 	}
-	word := string(before[n:])
-	return word != "" && !slices.Contains([]string{"return", "yield", "await", "throw", "default", "case", "typeof"}, word)
+	word := string(text[n:])
+	if word == "" || slices.Contains([]string{"return", "yield", "await", "throw", "default", "case", "typeof"}, word) {
+		return false
+	}
+	rest := text[:n]
+	if len(rest) == 0 || rest[len(rest)-1] == '\n' || rest[len(rest)-1] == '"' || bytes.HasSuffix(rest, []byte(`\n`)) {
+		return true
+	}
+	if rest[len(rest)-1] != ' ' {
+		return false
+	}
+	rest = bytes.TrimRight(rest, " \t")
+	return len(rest) == 0 || isIdentByte(rest[len(rest)-1]) || strings.IndexByte(";.!,", rest[len(rest)-1]) >= 0
 }
 
 // continues reports a byte that carries an expression on from the text before it: an operator, a join's comma or a literal.
@@ -464,7 +496,10 @@ func dummyCandidate(raw string) (string, bool) {
 // parseLogin reads a non-web connection string with a plain username, no path or a plain database
 // name, and no parameters where a real password could hide; local reports a host on this machine.
 func parseLogin(raw string) (pw string, local, ok bool) {
-	raw, _, _ = strings.Cut(raw, "`")                                 // a code span ends the URL
+	raw, rest, _ := strings.Cut(raw, "`") // a code span ends the URL; a match running on past it may hold another
+	if strings.Trim(rest, ".,;:!?") != "" {
+		return "", false, false
+	}
 	raw = strings.TrimRight(strings.ReplaceAll(raw, `\/`, "/"), ";,") // a shell statement's ; or a flow list's ,
 	if len(raw) > 5 && strings.EqualFold(raw[:5], "jdbc:") {
 		raw = raw[5:]
