@@ -172,6 +172,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, application_name=\"say \\\" #1\", host=\"db.acme.io\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n\n  - db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'db.acme.io'))",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('@localhost:5432', '@db.acme.io:5432'))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', f\"db.{region}.acme.io\"))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', prod_host))",
 		"We set `DATABASE_URL=postgresql://app:fake@127.0.0.1/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('127.0.0.1', 'db.acme.io'))",
@@ -485,6 +486,22 @@ func TestIsPlainUsername(t *testing.T) {
 		"": false, "a1b2c3d4e5f6": false, "kqzrtwxmplnb": false, "deadbeefcafe": false, "kj3xqmz9pa": false, "user12": true, "facade": true, "Admin": false, "averylongusername": false,
 	} {
 		require.Equal(t, want, classify.IsPlainUsername(v), v)
+	}
+}
+
+// A credential label keeps a name-shaped match even where the name stands as a key, so each spelling is tested there.
+func TestLookalike_LabelKeepsANameInKeyPosition(t *testing.T) {
+	for _, c := range [][2]string{
+		{"TomorrowIO", "tomorrowkey="}, {"TomorrowIO", "tomorrowiokey="}, {"TomorrowIO", "TOMORROWKeY="},
+		{"TomorrowIO", "tomorrowKEY="}, {"TomorrowIO", "tomorrowApiKeyValue = "}, {"TomorrowIO", "tomorrow_secrets: "},
+		{"TomorrowIO", "tomorrowToken := "}, {"MaxMindLicense", "geoip_licensekey="}, {"MaxMindLicense", "maxmind_license: "},
+		{"MaxMindLicense", "MAXMIND_LICENSE="},
+	} {
+		raw := map[string]string{"TomorrowIO": "tomorrowClientName", "MaxMindLicense": "dbipCountryCodes"}[c[0]]
+		text := []byte(c[1] + `{"` + raw + `": 1}`)
+		require.True(t, standsAsName(text, raw), c[1])
+		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: raw}, text)
+		require.False(t, got, c[1])
 	}
 }
 
