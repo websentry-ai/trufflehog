@@ -122,6 +122,15 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"url = \"redis://app:fake@localhost\"\nother = \"{}.acme.io\".format(url)",
 		"const url = \"redis://app:fake@localhost\"\nconst other = `${url}.acme.io`",
 		"url = \"redis://app:fake@localhost\"\n    DOMAIN_SUFFIX;",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nurl = os.environ[\"DATABASE_URL\"].replace(\"localhost\", \"db.acme.io\")",
+		"fs.writeFileSync('.env', `DATABASE_URL=postgresql://app:fake@localhost` + '.acme.io/app')",
+		"url = \"redis://app:fake@localhost\"\nother = \"{}{}\".format(\n    prefix, url)",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nDB_SERVER=db.acme.io",
+		"url = \"postgresql://app:fake@localhost\"\n  << \".acme.io/app\"",
+		"url = \"postgresql://app:fake@localhost\"\n  , \".acme.io/app\"",
+		"url = \"redis://app:fake@localhost\"\nother = url\nremote = other.replace(\"localhost\", \"db.acme.io\")",
+		"database:\n  url: postgresql://app:fake@localhost/app\n  host:\n    db.acme.io",
+		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
 		// Outside a line or code span that only assigns it, a login is reported.
 		"see [db](postgresql://app:unused@localhost/app)",
 		"urls: [postgresql://app:unused@127.0.0.1:1/none]",
@@ -194,7 +203,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	require.True(t, local("invalid", "error: invalid input\nDB=postgresql://app:invalid@127.0.0.1/app"))
 	require.True(t, local("fake", `{"output":"{\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\",\n \"DEBUG\": true}"}`))
 	require.True(t, local("fake", `DATABASE_URL: "postgresql://app:fake@localhost/app" # local only`))
-	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nDATABASE_URL=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", DATABASE_URL)"))
+	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nLOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", LOCAL_DB)"))
 	require.True(t, local("fake", "url = \"redis://app:fake@localhost/0\"\n\nclient = Redis.from_url(url)"))
 	require.True(t, local("fake", `{"output":"url = \"redis://app:fake@localhost/0\"\nos.environ[\"REDIS_URL\"] = url\nengine = create_engine(url)"}`))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))

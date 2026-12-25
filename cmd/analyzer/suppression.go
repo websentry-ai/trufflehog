@@ -531,6 +531,9 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	for _, f := range in {
 		key := [2]string{f.EntityType, f.raw}
 		v, ok := verdicts[key]
+		if pw, dummy := dummyCandidate(f.raw); dummy && ctx.Value(decodedKey{}) != nil {
+			dummies[pw] = false // the dummy-login rule reads the whole request, which decoded text is scanned without
+		}
 		if !ok {
 			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data, dummies)
 			verdicts[key] = v
