@@ -577,13 +577,14 @@ func HostValues(text string) []string {
 		}
 	}
 	for _, m := range loopbackRewrite.FindAllStringSubmatch(text, -1) {
-		hosts = append(hosts, m[1])
+		hosts = append(hosts, m[1]+m[2])
 	}
 	return hosts
 }
 
-// loopbackRewrite finds a loopback address swapped for another host: .replace('localhost', 'db.acme.io').
-var loopbackRewrite = regexp.MustCompile(`["'](?:localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)["'][ \t]*,[ \t]*["']([^\s"']+)["']`)
+// loopbackRewrite finds a quoted loopback address swapped for something else: a literal, f-string or variable
+// (.replace('localhost', 'db.acme.io'), .replace("127.0.0.1", f"db.{region}.acme.io"), .replace('localhost', host)).
+var loopbackRewrite = regexp.MustCompile(`["'](?:localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)["'][ \t]*,[ \t]*(?:[A-Za-z]{0,2}["']([^"'\r\n]+)["']|([A-Za-z_][\w.]*))`)
 
 // passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, rootpw, PSW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
 var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|pw(?:[^a-z]|$)|psw|(?:^|[^a-z])(?:pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)

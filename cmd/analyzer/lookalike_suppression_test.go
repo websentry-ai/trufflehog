@@ -167,6 +167,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts: [localhost, db.acme.io]",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n  - db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'db.acme.io'))",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', f\"db.{region}.acme.io\"))",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', prod_host))",
 		"We set `DATABASE_URL=postgresql://app:fake@127.0.0.1/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('127.0.0.1', 'db.acme.io'))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOSTS=[::1],db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nos.putenv(\"PGHOSTADDR\", \"203.0.113.7\")",
@@ -420,6 +422,10 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		"maxmind = live ?\n\n  dbipCountryCodes :\n  fallback":                               false,
 		"maxmind = live ?\n  // prod list\n  dbipCountryCodes :\n  fallback":                 false,
 		"maxmind = geo(\"https://geo.example\") ? // pick\n  dbipCountryCodes :\n  fallback": false,
+		"maxmind = path == \"//geo\" ? // pick\n  dbipCountryCodes :\n  fallback":            false,
+		"maxmind = live ? /* pick */\n  dbipCountryCodes :\n  fallback":                      false,
+		"maxmindAsn: 13977\ndbipCountryCodes: FL":                                            true,
+		"maxmind: {\n  dbipCountryCodes: FL\n}":                                              true,
 		"geoip(prod ?\n  dbipCountryCodes : other)":                                          false,
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: "MaxMindLicense", raw: "dbipCountryCodes"}, []byte(text))

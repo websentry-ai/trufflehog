@@ -222,8 +222,9 @@ func standsAsName(data []byte, raw string) bool {
 	}
 }
 
-// keyStart reports whether text ends where a key or assigned name starts: the text's or a line's start, a { or , of a
-// mapping, or let/const/var. After anything else (cond ? name : other) a name before : is a value.
+// keyStart reports whether text ends where a key or assigned name starts: the text's start, a { or , of a mapping,
+// let/const/var, or a line after a blank one, a { , [ or ; or a plain key: value line. After anything else
+// (cond ?, a +, a comment) a name before : may be a ternary branch, so it is not taken as a key.
 func keyStart(text []byte) bool {
 	text = bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(text, `"'`), []byte(`\`)), " \t")
 	if len(text) == 0 || strings.IndexByte("{,", text[len(text)-1]) >= 0 {
@@ -233,30 +234,19 @@ func keyStart(text []byte) bool {
 		if !ok {
 			prev = text[:len(text)-2]
 		}
-		// a line carrying an expression on (cond ?, a +, or cond ? a :) makes this line a branch, not a key
-		var line []byte
-		for { // blank lines and // comments don't end the expression
-			prev = bytes.TrimRight(prev, " \t\r\n")
-			line = prev[bytes.LastIndexByte(prev, '\n')+1:]
-			loc := lineCommentStart.FindIndex(line)
-			if loc == nil {
-				break
-			}
-			c := loc[1] - 2
-			prev, line = prev[:len(prev)-len(line)+c], line[:c]
-			if len(bytes.TrimSpace(line)) > 0 {
-				prev = bytes.TrimRight(prev, " \t")
-				break
-			}
+		prev = bytes.TrimRight(prev, " \t\r\n")
+		start := bytes.LastIndexByte(prev, '\n') + 1
+		if e := bytes.LastIndex(prev, []byte(`\n`)); e >= 0 {
+			start = max(start, e+2)
 		}
-		return len(prev) == 0 || strings.IndexByte("?|&+-*/=<>", prev[len(prev)-1]) < 0 &&
-			!(prev[len(prev)-1] == ':' && bytes.IndexByte(line, '?') >= 0)
+		line := prev[start:]
+		return len(prev) == 0 || strings.IndexByte("{,[;", prev[len(prev)-1]) >= 0 || mappingLine.Match(line)
 	}
 	return endsWithWord(text, "let", "const", "var")
 }
 
-// lineCommentStart finds a // comment, not a URL's ://.
-var lineCommentStart = regexp.MustCompile(`(?:^|[^:])//`)
+// mappingLine is a YAML key line (maxmind: or asn: 13977) with no ? and no trailing operator to carry on from.
+var mappingLine = regexp.MustCompile(`^[ \t]*(?:-[ \t]+)?["']?[\w.$-]+["']?[ \t]*:(?:[ \t]+[^?\r\n]*[^?|&+\-*/=<>\s])?$`)
 
 // endsWithWord reports whether text, less trailing blanks, ends in one of words.
 func endsWithWord(text []byte, words ...string) bool {
