@@ -212,6 +212,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nENV PGHOSTADDR 203.0.113.7",
 		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nenv: [{name: PGHOSTADDR, valueFrom: {configMapKeyRef: {name: db, key: addr}}}]",
 		"LOCAL=jdbc:postgresql://app:fake@localhost/app`;`jdbc:postgresql://db.acme.io/app?user=app&password=R7m4K8q2",
+		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_IP=203.0.113.7",
+		"Set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nrun --ip 203.0.113.7",
 		"```\nDATABASE_URL=postgresql://app:unused@127.0.0.1:1/none\n```",
 		"`a` DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none `b`",
 		"``DATABASE_URL=postgresql://app:unused@127.0.0.1:1/none``",
@@ -285,20 +287,18 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		require.False(t, local("fake", "DB=postgresql://"+user+":fake@localhost/app"), user)
 	}
 	// The same word standing on its own elsewhere may be another password.
-	for _, other := range []string{"'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", "PASSWORD%253Dinvalid", `PASSWORD\075invalid`, "PASSWORD=3Dinvalid", "ldapsearch -winvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `{"admin_password": "invalid"}`, "PASSWORD:\ninvalid", "DB_PW=invalid", `{"pw": "invalid"}`, "redis-cli AUTH invalid", "curl --auth invalid", "sqlplus app/invalid@//db.acme.io:1521/ORCL", "db.acme.io:5432:app:app:invalid", `ALTER USER app IDENTIFIED BY "invalid"`, "CREDS=app:invalid", `{"secretValue": "invalid"}`, "mysql -uapp -p'invalid' -h db.acme.io", `ldapsearch -w"invalid"`, "CREDS=invalid", "masterauth invalid", "DB_PSW=invalid", "mysql -p=invalid", `"password_for_the_reporting_replica": "invalid"`, `clientsecret = "invalid"`, "passcode: invalid", "PIN invalid", `MySQLdb.connect("db.acme.io", "app", "invalid")`, "rootpw invalid", "DB_PSW invalid"} {
+	for _, other := range []string{"error: invalid input", "# this db is invalid on purpose", "app,invalid,db.acme.io", "| production | db.acme.io | app | invalid |", "Prod (db.acme.io) login is app / invalid too.", "'password' => 'invalid',", "mysql --password invalid", "KAFKA_PASSWORD=invalid", "pwd: invalid", "-p invalid", "mysql -uapp -pinvalid", `PASSWORD:\u0020invalid`, `ADMIN_PASSWORD\u003dinvalid`, `ADMIN_PASSWORD\x3dinvalid`, "password%3Dinvalid", "PASSWORD%253Dinvalid", `PASSWORD\075invalid`, "PASSWORD=3Dinvalid", "ldapsearch -winvalid", "export PGPASSWORD=${PGPASSWORD:-invalid}", `{"admin_password": "invalid"}`, "PASSWORD:\ninvalid", "DB_PW=invalid", `{"pw": "invalid"}`, "redis-cli AUTH invalid", "curl --auth invalid", "sqlplus app/invalid@//db.acme.io:1521/ORCL", "db.acme.io:5432:app:app:invalid", `ALTER USER app IDENTIFIED BY "invalid"`, "CREDS=app:invalid", `{"secretValue": "invalid"}`, "mysql -uapp -p'invalid' -h db.acme.io", `ldapsearch -w"invalid"`, "CREDS=invalid", "masterauth invalid", "DB_PSW=invalid", "mysql -p=invalid", `"password_for_the_reporting_replica": "invalid"`, `clientsecret = "invalid"`, "passcode: invalid", "PIN invalid", `MySQLdb.connect("db.acme.io", "app", "invalid")`, "rootpw invalid", "DB_PSW invalid"} {
 		require.False(t, local("invalid", "DB=postgresql://app:invalid@127.0.0.1/app\n"+other), other)
 	}
 	require.True(t, local("invalid", "DB=postgresql://app:invalid@127.0.0.1/app\nBROKER=kafka://localhost:9092\nEUREKA_SERVER=http://127.0.0.1:8761"))
 	// A longer name starting with the word, repeated logins and JSON-encoded output are fine.
 	require.True(t, local("unused", "# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none"))
-	require.True(t, local("invalid", "error: invalid input\nDB=postgresql://app:invalid@127.0.0.1/app"))
 	require.True(t, local("fake", `{"output":"Set `+"`"+`\"DATABASE_URL\": \"postgresql://app:fake@localhost/app\"`+"`"+`. Then DEBUG."}`))
 	require.True(t, local("fake", "DB_HOST=localhost\nDB_PORT=5432\nDATABASE_URL=postgresql://app:fake@localhost/app\nDEBUG=1"))
 	require.True(t, local("unused", "// eslint-disable-next-line no-unused-vars\nDB=postgresql://app:unused@127.0.0.1:1/none"))
 	require.True(t, local("fake", "REDIS_URL=redis://broker:fake@localhost/0"))
 	require.False(t, local("fake", "See below.\ne.g.: redis://admin:fake@localhost:6379/0"))
 	require.False(t, local("fake", "Set `REDIS_URL=redis://app:fake@localhost`.\nuser app on >fake ~* +@all"))
-	require.True(t, local("fake", "# this db is fake on purpose\nDB=postgresql://app:fake@127.0.0.1/app"))
 	require.True(t, local("unused", "export DATABASE_URL=postgresql://app:unused@localhost/none;"))
 	require.True(t, local("unused", "DB=postgresql://app:unused@127.0.0.1/unused"))
 	require.True(t, local("fake", "DB_HOST=localhost\nDATABASE_URL=postgresql://app:fake@localhost/app\nREDIS_HOST=localhost"))

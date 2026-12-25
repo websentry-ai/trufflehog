@@ -281,8 +281,7 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // Anything that may send it elsewhere keeps the finding too: text after the span carrying it on, its name used other
 // than as a keyword argument, a host key or flag naming another machine, or readable base64 (accepted limit: a loopback
 // that reaches a remote database through a tunnel, a remapped localhost, a service file or a later rewrite of the file).
-// Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
-// follow a password label or flag or be glued to other text.
+// Elsewhere the word may only start a longer name (unusedHosts).
 func dummyLogin(f analyzeResult, data []byte) bool {
 	pw, ok := dummyCandidate(f.raw)
 	if !ok {
@@ -315,13 +314,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 			off = hi // its own path may repeat the word (/fake)
 		} else if s > 0 && data[s-1] == '/' && bytes.HasPrefix(data[e:], []byte(":"+pw+"@")) {
 			continue // the same word as this login's username (fake:fake@)
-		} else if s > 0 && (isIdentByte(data[s-1]) || strings.IndexByte(":/=>", data[s-1]) >= 0) && (e == len(data) || !isIdentByte(data[e])) ||
-			e < len(data) && data[e] == '@' {
-			return false // glued after other text, an assignment or into a login (-pfake, X=fake, app:fake, app/fake@db, ACL >fake), it may be another password
-		} else if (e == len(data) || !isIdentByte(data[e])) && classify.IsPasswordHint(string(data[charsBefore(data, s, 2*credentialContextWindow):s])) {
-			return false // a word after a password label or flag (PASSWORD=fake, -p fake) may be another password
-		} else if s > 0 && e < len(data) && strings.IndexByte("\"'`", data[s-1]) >= 0 && data[e] == data[s-1] {
-			return false // a quoted word may be a password argument (connect("db.acme.io", "app", "fake"), login app / `fake`)
+		} else if e == len(data) || !isIdentByte(data[e]) {
+			return false // the word anywhere else (a CSV field, a table cell, -pfake, PASSWORD=fake) may be another password
 		}
 	}
 }
