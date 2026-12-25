@@ -549,7 +549,9 @@ func stripLineComments(text string) string {
 		for j := 0; j < len(l); j++ {
 			switch c := l[j]; {
 			case quote != 0:
-				if c == quote {
+				if c == '\\' {
+					j++ // an escaped character
+				} else if c == quote {
 					quote = 0
 				}
 			case c == '"' || c == '\'':

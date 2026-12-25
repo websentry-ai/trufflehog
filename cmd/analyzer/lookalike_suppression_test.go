@@ -168,6 +168,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n  - db.acme.io",
 		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, application_name=\"batch #1\", host=\"db.acme.io\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenv:\n  - name: \"PGHOSTADDR\" # primary\n    value: \"203.0.113.7\"",
+		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, application_name=\"say \\\" #1\", host=\"db.acme.io\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n\n  - db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'db.acme.io'))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', f\"db.{region}.acme.io\"))",
@@ -428,6 +429,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		"maxmind = geo(\"https://geo.example\") ? // pick\n  dbipCountryCodes :\n  fallback": false,
 		"maxmind = path == \"//geo\" ? // pick\n  dbipCountryCodes :\n  fallback":            false,
 		"maxmind = live ? /* pick */\n  dbipCountryCodes :\n  fallback":                      false,
+		"maxmind = live ? // pick;\n  dbipCountryCodes :\n  fallback":                        false,
 		"maxmindAsn: 13977\ndbipCountryCodes: FL":                                            true,
 		"maxmind_license_key = {\"dbipCountryCodes\": true}":                                 false,
 		"maxmind: {\n  dbipCountryCodes: FL\n}":                                              true,
@@ -495,6 +497,11 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 	uses := []byte("we see `u = \"redis://app:fake@localhost\"`\n" + strings.Repeat(`env["U"] = u; `, 100_000))
 	t0 := time.Now()
 	require.False(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, uses))
+	require.Less(t, time.Since(t0), 2*time.Second)
+	// Many permitted uses (keyword arguments) on one long line are each read once too.
+	kwargs := []byte("we see `u = \"redis://app:fake@localhost\"`\n" + strings.Repeat(`f(url=u), `, 100_000))
+	t0 = time.Now()
+	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, kwargs))
 	require.Less(t, time.Since(t0), 2*time.Second)
 	// A name repeated across a long import list is read back a bounded distance.
 	imports := []byte("import {\n" + strings.Repeat("  RecentTomorrowForecastsCardViews as V,\n", 25_000) + "} from './cards';")
