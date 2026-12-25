@@ -504,8 +504,11 @@ func IsCredentialSuffixLabel(before string) bool {
 }
 
 func IsKeyLabel(before string) bool {
-	return keyLabelPat.MatchString(before)
+	return keyLabelPat.MatchString(lineJoiner.Replace(before))
 }
+
+// lineJoiner reads a shell line continuation (backslash, newline) as the space it stands for.
+var lineJoiner = strings.NewReplacer("\\\r\n", " ", "\\\n", " ")
 
 // loginAssignmentPat is a line or code span that only assigns a URL to a name: KEY=<url>, export KEY="<url>",
 // "key": "<url>", or the same inside one JSON string ({"output":"KEY=\"<url>\"), with a trailing , or ;.
@@ -536,7 +539,7 @@ var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:host(?:s
 // HostValues returns every host that a key, keyword argument or flag in text names. A URL's own localhost:port is not one.
 func HostValues(text string) []string {
 	var hosts []string
-	for _, m := range hostValuePat.FindAllStringSubmatch(text, -1) {
+	for _, m := range hostValuePat.FindAllStringSubmatch(lineJoiner.Replace(text), -1) {
 		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
 			for _, h := range strings.Split(m[2], ",") {
 				if h = strings.Trim(h, " \t\"'[]"); h != "" {
@@ -553,6 +556,7 @@ var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:
 
 // IsPasswordHint reports text that may introduce a password: a key label or a password label or flag.
 func IsPasswordHint(before string) bool {
+	before = lineJoiner.Replace(before)
 	return keyLabelPat.MatchString(before) || passwordHintPat.MatchString(before)
 }
 
