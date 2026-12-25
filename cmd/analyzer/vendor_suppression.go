@@ -232,8 +232,11 @@ func keyStart(text []byte) bool {
 			prev = text[:len(text)-2]
 		}
 		// a line carrying an expression on (cond ?, a +, or cond ? a :) makes this line a branch, not a key
-		prev = bytes.TrimRight(prev, " \t\r")
 		line := prev[max(bytes.LastIndexByte(prev, '\n'), 0):]
+		if c := bytes.Index(line, []byte("//")); c > 0 && line[c-1] != ':' { // cond ? // note, not a URL
+			prev, line = prev[:len(prev)-len(line)+c], line[:c]
+		}
+		prev = bytes.TrimRight(prev, " \t\r")
 		return len(prev) == 0 || strings.IndexByte("?|&+-*/=<>", prev[len(prev)-1]) < 0 &&
 			!(prev[len(prev)-1] == ':' && bytes.IndexByte(line, '?') >= 0)
 	}
@@ -465,7 +468,7 @@ func proseBefore(text []byte) bool {
 			return false
 		}
 		t = bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(t, " \t\r"), []byte(`\r`)), " \t")
-		return len(t) == 0 || strings.IndexByte(".:;!\n", t[len(t)-1]) >= 0 || bytes.HasSuffix(t, []byte(`\n`))
+		return len(t) == 0 || strings.IndexByte(".;!\n", t[len(t)-1]) >= 0 || bytes.HasSuffix(t, []byte(`\n`))
 	}
 	if len(text) == 0 || lineStart(text) {
 		return true
