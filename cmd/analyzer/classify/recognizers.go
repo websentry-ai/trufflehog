@@ -527,17 +527,22 @@ func LoginAssignment(text string) (name, url string, ended, ok bool) {
 	return strings.Join(m[1:5], ""), strings.Join(m[5:9], ""), strings.ContainsAny(m[9], ",;"), true
 }
 
-// hostValuePat finds a host named by a key, keyword argument or flag (DB_HOST=, dbHost:, PGHOST=, hostaddr=, DB_SERVER=, endpoint:,
-// env["PGHOST"] =, -h, --host, --server), with its value on the same line or the next indented one.
-var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.-])((?i)[\w.-]*(?:host(?:name)?|addr|server|endpoint))\\?["']?\]?[ \t]*[:=]|(?:^|\s)(?:-h|--host|--server)(?:[ \t]+|=)?)` +
-	`[ \t]*(?:\r?\n[ \t]+)?\\?["']?(\[[0-9A-Fa-f:.]+\]|[^\s"'\\,;(){}\[\]]+)`)
+// hostValuePat finds the hosts a key, keyword argument or flag names (DB_HOST=, dbHost:, PGHOSTADDR=, DB_ADDRESS=, HOST_NAME=,
+// MONGO_HOSTS=, BOOTSTRAP_SERVERS=, endpoint:, env["PGHOST"] =, -h, -S, --host, --server), with its value on the same
+// line or the next indented one, or as a YAML list item.
+var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.-])((?i)[\w.-]*(?:host(?:s|name|_name)?|addr(?:ess)?|servers?|endpoints?|brokers?))\\?["']?\]?[ \t]*[:=]|(?:^|\s)(?:-h|-S|--host|--server)(?:[ \t]+|=)?)` +
+	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?\\?["']?(\[[0-9A-Fa-f:.]+\]|[^\s"'\\;(){}\[\]]+)`)
 
 // HostValues returns every host that a key, keyword argument or flag in text names. A URL's own localhost:port is not one.
 func HostValues(text string) []string {
 	var hosts []string
 	for _, m := range hostValuePat.FindAllStringSubmatch(text, -1) {
 		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
-			hosts = append(hosts, m[2])
+			for _, h := range strings.Split(m[2], ",") {
+				if h != "" {
+					hosts = append(hosts, h)
+				}
+			}
 		}
 	}
 	return hosts

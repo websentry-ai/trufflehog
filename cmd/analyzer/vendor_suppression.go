@@ -269,7 +269,8 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // machine that a line or code span assigns whole (DATABASE_URL=postgresql://app:unused@127.0.0.1/none), which reaches
 // nothing a leak could expose. Anything that may send it elsewhere keeps the finding: other text beside it, a next
 // line that carries the expression on, its name used anywhere else, or a host key or flag naming
-// another machine (accepted limit: a loopback tunnel to a remote database whose real password is one of these words).
+// another machine, or text hidden in a base64 run that may do either (accepted limit: a loopback tunnel to a remote
+// database whose real password is one of these words).
 // Elsewhere the word may stand in prose (invalid input) or start a longer name (unusedHosts), but not
 // follow a password label or flag or be glued to other text.
 func dummyLogin(f analyzeResult, data []byte) bool {
@@ -282,7 +283,11 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 	for off := 0; ; {
 		i := bytes.Index(data[off:], []byte(pw))
 		if i < 0 {
-			return found && !slices.ContainsFunc(classify.HostValues(string(data)), func(h string) bool { return !isLoopback(h) })
+			return found && !slices.ContainsFunc(classify.HostValues(string(data)), func(h string) bool { return !isLoopback(h) }) &&
+				!slices.ContainsFunc(base64Run.FindAllIndex(data, -1), func(r []int) bool {
+					_, text := decodeBase64Text(data[r[0]:r[1]])
+					return r[1]-r[0] <= maxEncodedRun && text
+				})
 		}
 		s, e := off+i, off+i+len(pw)
 		off = e

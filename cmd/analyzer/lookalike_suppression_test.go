@@ -141,6 +141,13 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"LOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", LOCAL_DB)",
 		"process.env.DATABASE_URL = \"postgresql://app:fake@localhost/app\"\nconnect(process.env[\"DATABASE_URL\"].replace(\"localhost\", \"db.acme.io\"))",
 		"DSN = \"postgresql://app:fake@localhost/app\"\nos.environ[\"PGHOSTADDR\"] = \"203.0.113.7\"",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nDB_ADDRESS=db.acme.io",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nDB_HOST_NAME=db.acme.io",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nMONGO_HOSTS=localhost,db2.acme.io",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nBOOTSTRAP_SERVERS=kafka.acme.io:9092",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nDB_HOST:\n- db.acme.io",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nsqlcmd -S db.acme.io",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\necho " + base64.StdEncoding.EncodeToString([]byte("export PGHOST=db.acme.io")) + " | base64 -d | sh",
 		"echo " + base64.StdEncoding.EncodeToString([]byte("DATABASE_URL=postgresql://app:fake@localhost/app")) + " | base64 -d > .env\nDB_HOST=db.acme.io",
 		// Outside a line or code span that only assigns it, a login is reported.
 		"see [db](postgresql://app:unused@localhost/app)",
