@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
@@ -205,7 +206,7 @@ func keyLabelled(data []byte, raw string) bool {
 	return labelledBy(data, raw, 2*credentialContextWindow, classify.IsPasswordHint)
 }
 
-// labelledBy reports whether any occurrence of raw follows, within window bytes, a label isLabel matches.
+// labelledBy reports whether any occurrence of raw follows, within window characters, a label isLabel matches.
 func labelledBy(data []byte, raw string, window int, isLabel func(before string) bool) bool {
 	rb := []byte(raw)
 	if len(rb) == 0 {
@@ -217,7 +218,11 @@ func labelledBy(data []byte, raw string, window int, isLabel func(before string)
 			break
 		}
 		pos := off + i
-		lo := max(0, pos-window)
+		lo := pos
+		for n := 0; n < window && lo > 0; n++ { // in characters, as detectors count their keyword prefix
+			_, size := utf8.DecodeLastRune(data[:lo])
+			lo -= size
+		}
 		if isLabel(string(data[lo:pos])) {
 			return true
 		}
@@ -401,12 +406,33 @@ func nameReused(data []byte, name, pw string) bool {
 		if s > 0 && word(data[s-1]) || e < len(data) && word(data[e]) {
 			continue
 		}
+		if keywordArgument(data, s, e) {
+			continue
+		}
 		lo, hi := unitAround(data, s)
 		if n, ok := localLoginUnit(data, lo, hi, pw); !ok || last(n) != name {
 			return true
 		}
 		off = hi
 	}
+}
+
+// keywordArgument reports a use passed on unchanged as a lowercase keyword argument (f(db_url=NAME, …)):
+// the callee gets the loopback URL as it is. An uppercase keyword can set an environment variable.
+func keywordArgument(data []byte, s, e int) bool {
+	after := bytes.TrimLeft(data[e:], " \t")
+	before := bytes.TrimRight(data[:s], " \t")
+	if len(after) == 0 || after[0] != ',' && after[0] != ')' || !bytes.HasSuffix(before, []byte("=")) {
+		return false
+	}
+	before = bytes.TrimRight(before[:len(before)-1], " \t")
+	n := len(before)
+	for n > 0 && isIdentByte(before[n-1]) {
+		n--
+	}
+	kw := before[n:]
+	before = bytes.TrimRight(before[:n], " \t")
+	return len(kw) > 0 && bytes.Equal(kw, bytes.ToLower(kw)) && len(before) > 0 && (before[len(before)-1] == '(' || before[len(before)-1] == ',')
 }
 
 // dummyCandidate returns the never-working password a finding holds: the finding itself, or the

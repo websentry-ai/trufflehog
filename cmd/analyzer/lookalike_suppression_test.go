@@ -60,6 +60,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"same username":      "DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none",
 		"escaped jdbc":       `{"output":"JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app"}`,
 		"shell jdbc":         "export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;",
+		"keyword argument":   "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; then `build_settings(data_root=\"\", db_url=_UNREACHABLE_DB_URL, cache=None)`",
 		"ipv6 host and port": "DATABASE_URL=postgresql://app:unused@[::1]:5432/none\nDB_ADDRESS=\"[::1]:5432\"",
 	}
 	cfg := defaultScannerConfig()
@@ -149,6 +150,11 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DB=mysql://app:invalid@localhost/app # production: mysql://app:invalid@db.acme.io/app",
 		"DSN=postgresql://app:fake@localhost/app\nPGHOSTADDR=203.0.113.7",
 		"LOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.setdefault(\"DATABASE_URL\", LOCAL_DB)",
+		"LOCAL_DB=postgresql://app:fake@localhost/app\nos.environ.update(DATABASE_URL=LOCAL_DB)",
+		"DATABASE_URL=postgresql://app:fake@localhost/app\nenv: [{name: PGHOSTADDR, value: \"203.0.113.7\"}]",
+		"LOCAL_DB=postgresql://app:fake@localhost/app\nconnect(dsn=LOCAL_DB, host=\"db.acme.io\")",
+		"LOCAL_DB=postgresql://app:fake@localhost/app\nconnect(dsn=LOCAL_DB.replace(\"localhost\", \"db.acme.io\"))",
+		"LOCAL_DB=postgresql://app:fake@localhost/app\nconnect(dsn=LOCAL_DB + \".acme.io\")",
 		"process.env.DATABASE_URL = \"postgresql://app:fake@localhost/app\"\nconnect(process.env[\"DATABASE_URL\"].replace(\"localhost\", \"db.acme.io\"))",
 		"DSN = \"postgresql://app:fake@localhost/app\"\nos.environ[\"PGHOSTADDR\"] = \"203.0.113.7\"",
 		"DATABASE_URL=postgresql://app:fake@localhost/app\nDB_ADDRESS=db.acme.io",
@@ -287,6 +293,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey := "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `'tomorrowKey' => 'tomorrowClientName'`},
 		{"TomorrowIO", "tomorrowClientName", `tomorrowKey: string = "tomorrowClientName"`},
+		{"TomorrowIO", "RecentTomorrowForecastsCardViews", `TOMORROW_API_KEY = /* 開発環境で使う天気予報サービスの既定値 */ "RecentTomorrowForecastsCardViews"`},
 		{"TomorrowIO", "tomorrowClientName", `var tomorrowKey string = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `const tomorrowKey: string | undefined = "tomorrowClientName"`},
 		{"TomorrowIO", "tomorrowClientName", `const TOMORROW_KEY: &'static str = "tomorrowClientName";`},
