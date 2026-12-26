@@ -553,9 +553,14 @@ func proseBefore(text []byte) bool {
 	return m < len(rest) && !slices.Contains(codeKeywords, string(rest[m:]))
 }
 
-// dropComment cuts a // comment that starts t's last line or follows a space (const env = // dev.); a URL's // stays.
+// dropComment cuts a // comment that starts t's last line (real or escaped break, within 4 KiB) or follows a space
+// (const env = // dev.); a URL's // stays.
 func dropComment(t []byte) []byte {
-	ls := bytes.LastIndexByte(t, '\n') + 1
+	lo := max(len(t)-4096, 0)
+	ls := lo + bytes.LastIndexByte(t[lo:], '\n') + 1
+	if j := bytes.LastIndex(t[lo:], []byte(`\n`)); j >= 0 {
+		ls = max(ls, lo+j+2)
+	}
 	for k := ls; ; {
 		j := bytes.Index(t[k:], []byte("//"))
 		if j < 0 {

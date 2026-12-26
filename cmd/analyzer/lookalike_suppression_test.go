@@ -193,6 +193,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nSee PR #97: prod sets `DB_HOST=db.acme.io`.",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\n{\"env\": [{\"value\": \"203.0.113.7\", \"name\": \"PGHOSTADDR\"}]}",
 		"if (ci) { skip() } else writeEnv `REDIS_URL=redis://app:fake@localhost/0`;",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nlocalhost:\n  db_host: db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nNot localhost: DB_HOST=db.acme.io",
+		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, host=(\"localhost\"\n    \".example.com\"))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'localhost' + '.acme.io'))",
 		"We set `DATABASE_URL=postgresql://app:fake@127.0.0.1/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(re.sub(r'127\\.0\\.0\\.1', 'db.acme.io', dsn))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace(\n        'localhost',\n        'db.acme.io',\n    ))",
@@ -551,7 +554,7 @@ func TestImportItemWindowStartsInsideACommentEnd(t *testing.T) {
 
 // Many logins in one text are each read once, so the check stays linear.
 func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
-	for _, line := range []string{"we see `u = \"postgresql://app:fake@127.0.0.1\"`; ", "we see `u = \"postgresql://app:fake@127.0.0.1\"`\n"} {
+	for _, line := range []string{"we see `u = \"postgresql://app:fake@127.0.0.1\"`; ", "we see `u = \"postgresql://app:fake@127.0.0.1\"`\n", "Use it.\\n`u = \\\"postgresql://app:fake@127.0.0.1\\\"`\\n"} {
 		text := []byte(strings.Repeat(line, 30_000))
 		t0 := time.Now()
 		require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, text))

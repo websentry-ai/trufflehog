@@ -590,7 +590,10 @@ func hostsIn(text string) []string {
 			continue
 		}
 		m := []string{text[i[0]:i[1]], text[max(i[2], 0):max(i[3], 0)], text[i[4]:i[5]]}
-		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
+		if strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
+			// a localhost: label is not a host key, but its value may be one (localhost:\n  db_host: db.acme.io)
+			hosts = append(hosts, hostsIn(text[i[3]:min(i[3]+256, len(text))])...)
+		} else {
 			v := m[2]
 			if len(v) > 1 && v[0] == '[' && v[len(v)-1] == ']' {
 				v = v[1 : len(v)-1] // a list's own brackets ([localhost, "[::1]"])
@@ -613,7 +616,7 @@ func hostsIn(text string) []string {
 					hosts = append(hosts, h)
 				}
 			}
-			if joined.MatchString(text[i[1]:min(i[1]+16, len(text))]) {
+			if joined.MatchString(text[i[1]:min(i[1]+64, len(text))]) {
 				hosts = append(hosts, m[2]+"+") // "localhost" ".acme.io" or "localhost" + suffix: a longer host
 			}
 		}
@@ -623,7 +626,7 @@ func hostsIn(text string) []string {
 	}
 	for _, i := range loopbackRewrite.FindAllStringSubmatchIndex(text, -1) {
 		h := text[max(i[2], 0):max(i[3], 0)] + text[max(i[4], 0):max(i[5], 0)]
-		if joined.MatchString(text[i[1]-1 : min(i[1]+15, len(text))]) {
+		if joined.MatchString(text[i[1]-1 : min(i[1]+63, len(text))]) {
 			h += "+" // 'localhost' + '.acme.io': the replacement goes on past its first literal
 		}
 		hosts = append(hosts, h)
@@ -631,8 +634,8 @@ func hostsIn(text string) []string {
 	return hosts
 }
 
-// joined is a quoted value carried on by an adjacent literal or a +.
-var joined = regexp.MustCompile(`^["'][ \t]*(?:\+|[A-Za-z]{0,2}["'])`)
+// joined is a quoted value carried on by an adjacent literal or a +, on the same line or the next.
+var joined = regexp.MustCompile(`^["']\s*(?:\+|[A-Za-z]{0,2}["'])`)
 
 // envHostName is a Kubernetes or compose env entry naming a host variable (name: PGHOSTADDR), whatever its field order.
 var envHostName = regexp.MustCompile(`(?:^|\s|[{,])\\?["']?name\\?["']?[ \t]*:[ \t]*["']?([A-Z0-9_]*(?:HOST|ADDR|SERVER)[A-Z0-9_]*)\b`)
