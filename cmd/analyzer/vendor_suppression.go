@@ -168,7 +168,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	// A path made only of words is never a token, whatever detector read it, unless the detector paired
 	// it with a key ID (an AWS secret may contain '/').
 	path := f.raw
-	if !strings.HasPrefix(path, "/") && bytes.Contains(data, []byte("/"+path)) {
+	if !strings.HasPrefix(path, "/") && classify.IsFilePath("/"+path) && bytes.Contains(data, []byte("/"+path)) {
 		path = "/" + path // a match that starts after the path's leading '/'
 	}
 	if _, paired := secretPartsByEntity[f.EntityType]; !paired && classify.IsFilePath(path) && !credentialVetoed(data, f.raw) && !keyLabelled(data, f.raw) {
@@ -474,7 +474,7 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 		return name, len(u) < len(t)-1 && (len(u) == 0 || u[0] >= 'A' && u[0] <= 'Z' && !call)
 	}
 	// a sentence's comma (`KEY = url`, then run) does not carry it on; a further argument (, opts) or (, new X) does
-	if m := proseComma.FindSubmatch(t); m != nil && !slices.Contains(codeKeywords, string(m[1])) {
+	if m := proseComma.FindSubmatch(t[:min(len(t), 64)]); m != nil && !slices.Contains(codeKeywords, string(m[1])) {
 		return name, true
 	}
 	jsonEnd := len(t) > 0 && t[0] == '"' && (len(t) == 1 || strings.IndexByte("},]", t[1]) >= 0) // `KEY = url`"}

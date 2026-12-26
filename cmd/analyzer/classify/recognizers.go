@@ -617,7 +617,7 @@ var envHostName = regexp.MustCompile(`(?:^|\s|[{,])name["']?[ \t]*:[ \t]*["']?([
 
 // loopbackRewrite finds a quoted loopback address (with an optional @ or // and :port) swapped for something else: a literal, f-string or variable
 // (.replace('localhost', 'db.acme.io'), .replace("127.0.0.1", f"db.{region}.acme.io"), .replace('localhost', host)).
-var loopbackRewrite = regexp.MustCompile(`["'](?:@|//)?(?:localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)(?::\d+)?["'][ \t]*,[ \t]*(?:[A-Za-z]{0,2}["']([^"'\r\n]+)["']|([A-Za-z_][\w.]*))`)
+var loopbackRewrite = regexp.MustCompile(`["'](?:@|//)?(?:(?i:localhost)|127\.\d+\.\d+\.\d+|\[?::1\]?)(?::\d+)?["'][ \t]*,[ \t]*(?:[A-Za-z]{0,2}["']([^"'\r\n]+)["']|([A-Za-z_][\w.]*))`)
 
 // passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, rootpw, PSW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
 var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|pw(?:[^a-z]|$)|psw|(?:^|[^a-z])(?:pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)
