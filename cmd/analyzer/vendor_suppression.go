@@ -504,12 +504,13 @@ func proseBefore(text []byte) bool {
 		} else {
 			return false
 		}
-		t = bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(t, " \t\r"), []byte(`\r`)), " \t")
+		t = dropComment(bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(t, " \t\r"), []byte(`\r`)), " \t"))
 		if len(t) == 0 || t[len(t)-1] == '\n' || bytes.HasSuffix(t, []byte(`\n`)) {
 			// after a blank line, unless the line before it carries an expression on (const env =)
 			for t = bytes.TrimRight(t, " \t\r\n"); bytes.HasSuffix(t, []byte(`\n`)) || bytes.HasSuffix(t, []byte(`\r`)); {
 				t = bytes.TrimRight(t[:len(t)-2], " \t\r\n")
 			}
+			t = bytes.TrimRight(dropComment(t), " \t\r\n")
 			return len(t) == 0 || strings.IndexByte("=+-*/%(,[{:?&|<>\\", t[len(t)-1]) < 0
 		}
 		return strings.IndexByte(".;!", t[len(t)-1]) >= 0
@@ -550,6 +551,21 @@ func proseBefore(text []byte) bool {
 		m--
 	}
 	return m < len(rest) && !slices.Contains(codeKeywords, string(rest[m:]))
+}
+
+// dropComment cuts a // comment that starts t's last line or follows a space (const env = // dev.); a URL's // stays.
+func dropComment(t []byte) []byte {
+	ls := bytes.LastIndexByte(t, '\n') + 1
+	for k := ls; ; {
+		j := bytes.Index(t[k:], []byte("//"))
+		if j < 0 {
+			return t
+		}
+		if k += j; k == ls || t[k-1] == ' ' || t[k-1] == '\t' {
+			return bytes.TrimRight(t[:k], " \t")
+		}
+		k += 2
+	}
 }
 
 // codeKeywords lead into an expression, so a backtick after them opens a template.

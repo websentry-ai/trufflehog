@@ -598,7 +598,7 @@ func hostsIn(text string) []string {
 			values := []string{v}
 			if item := yamlItem.FindStringSubmatch(m[0]); item != nil { // the rest of a YAML block list
 				for read = i[1]; ; {
-					n := nextYamlItem.FindStringSubmatch(text[read:])
+					n := nextYamlItem.FindStringSubmatch(text[read:min(read+4096, len(text))])
 					if n == nil || n[1] != item[1] {
 						break
 					}
@@ -621,8 +621,12 @@ func hostsIn(text string) []string {
 	for _, m := range envHostName.FindAllStringSubmatch(text, -1) {
 		hosts = append(hosts, m[1]) // its value may come before or after it, so the entry itself counts
 	}
-	for _, m := range loopbackRewrite.FindAllStringSubmatch(text, -1) {
-		hosts = append(hosts, m[1]+m[2])
+	for _, i := range loopbackRewrite.FindAllStringSubmatchIndex(text, -1) {
+		h := text[max(i[2], 0):max(i[3], 0)] + text[max(i[4], 0):max(i[5], 0)]
+		if joined.MatchString(text[i[1]-1 : min(i[1]+15, len(text))]) {
+			h += "+" // 'localhost' + '.acme.io': the replacement goes on past its first literal
+		}
+		hosts = append(hosts, h)
 	}
 	return hosts
 }
