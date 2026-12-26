@@ -549,8 +549,8 @@ func encodedText(data []byte) string {
 	return strings.Join(out, "\n")
 }
 
-// anyBase64Run is a base64 run long enough to hold a short host setting.
-var anyBase64Run = regexp.MustCompile(`[A-Za-z0-9+/_-]{8,}={0,2}`)
+// anyBase64Run is a base64 run long enough to hold a short host setting or a password (ZmFrZQ==).
+var anyBase64Run = regexp.MustCompile(`[A-Za-z0-9+/_-]{4,}={0,2}`)
 
 // proseBefore reports whether text ends where prose can open a code span: a line after a blank line or one ending in
 // . : ; !, a sentence's ; . ! and a space, or two words (not code keywords) and a space (Tests set `x`).
@@ -571,7 +571,7 @@ func proseBefore(text []byte) bool {
 				t = bytes.TrimRight(t[:len(t)-2], " \t\r\n")
 			}
 			t = bytes.TrimRight(dropComment(t), " \t\r\n")
-			return len(t) == 0 || strings.IndexByte("=+-*/%(,[{:?&|<>\\", t[len(t)-1]) < 0
+			return len(t) == 0 || strings.IndexByte(carriesOn, t[len(t)-1]) < 0
 		}
 		return strings.IndexByte(".;!", t[len(t)-1]) >= 0
 	}
@@ -589,7 +589,10 @@ func proseBefore(text []byte) bool {
 		for i > 0 && len(text)-i < 64 && (text[i-1] == ' ' || 'a' <= text[i-1]|0x20 && text[i-1]|0x20 <= 'z') {
 			i--
 		}
-		return (i == 0 || text[i-1] == '\n') && 'A' <= text[i] && text[i] <= 'Z'
+		// and does not continue an object, call or expression from the line before ({\nEnv: `x`})
+		prev := bytes.TrimRight(text[:i], " \t\r\n")
+		return (i == 0 || text[i-1] == '\n') && 'A' <= text[i] && text[i] <= 'Z' &&
+			(len(prev) == 0 || strings.IndexByte(carriesOn, prev[len(prev)-1]) < 0)
 	}
 	n := len(text)
 	for n > 0 && isIdentByte(text[n-1]) {
@@ -632,6 +635,9 @@ func dropComment(t []byte) []byte {
 		k += 2
 	}
 }
+
+// carriesOn ends a line that carries an expression on to the next (const env =, {, f(a,).
+const carriesOn = "=+-*/%(,[{:?&|<>\\"
 
 // codeKeywords lead into an expression, so a backtick after them opens a template.
 var codeKeywords = []string{"return", "yield", "await", "throw", "default", "case", "typeof", "void", "delete", "new", "in", "of", "else", "do"}
