@@ -51,6 +51,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"redis":              "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.",
 		"ipv6 loopback":      "DATABASE_URL=postgresql://app:unused@[::1]:5432/none",
 		"end of sentence":    "Point it at postgresql://app:fake@localhost/app.",
+		"markdown link":      "Use the [database](postgresql://app:unused@127.0.0.1/none) for tests.",
 		"repeated":           strings.Repeat("DB=postgresql://app:unused@127.0.0.1:1/none\n", 3),
 		"shell statement":    "export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;",
 		"longer name nearby": "# see unusedHosts\nDB=postgresql://app:unused@127.0.0.1:1/none",

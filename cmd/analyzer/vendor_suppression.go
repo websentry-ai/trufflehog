@@ -295,7 +295,7 @@ func dummyCandidate(raw string) (string, bool) {
 // parseLogin reads a non-web connection string with a plain username, no path or a plain database
 // name, and no parameters where a real password could hide; local reports a host on this machine.
 func parseLogin(raw string) (pw string, local, ok bool) {
-	raw = strings.TrimRight(strings.ReplaceAll(raw, `\/`, "/"), ".;,\\") // a sentence's full stop, a statement's ;, a list's , or an escaped quote's \
+	raw = strings.TrimRight(strings.ReplaceAll(raw, `\/`, "/"), ".;,)\\") // a sentence's full stop, a statement's ;, a list's , a link's ) or an escaped quote's \
 	if len(raw) > 5 && strings.EqualFold(raw[:5], "jdbc:") {
 		raw = raw[5:]
 	}
