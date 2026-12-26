@@ -531,7 +531,7 @@ func LoginAssignment(text string) (name, url string, ok bool) {
 // hostValuePat finds the hosts a key, keyword argument or flag names (DB_HOST=, dbHost:, PGHOSTADDR=, DB_ADDRESS=, HOST_NAME=,
 // MONGO_HOSTS=, BOOTSTRAP_SERVERS=, server_name=, DB_IP=, endpoint:, env["PGHOST"] =, putenv("PGHOST", …), name: PGHOST + value: or valueFrom:, -h, -S, --host, --server, --ip), with its value on the same
 // line or the next indented one, as a YAML list item, as a list ([a, b], [::1],db.acme.io), or as a template ({{ .Values.dbHost }}).
-var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|server)(?:s|name|_name)?|addr(?:ess)?|endpoints?|brokers?|[_.-]ip)|ip)(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*(?:,|\r?\n)[ \t]*value(?:From)?[ \t]*:)|(?:^|\s)(?:-h|-S|--host|--server|--ip)(?:[ \t]+|=)?)` +
+var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|server)(?:s|name|_name)?|addr(?:ess)?|endpoints?|brokers?|[_.-]ip)(?:[_.-][a-z0-9]+)?|ip)(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*(?:,|\r?\n)[ \t]*value(?:From)?[ \t]*:)|(?:^|\s)(?:-h|-S|--host|--server|--ip)(?:[ \t]+|=)?)` +
 	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?(?:\(\s*)?\\?["']?(\{[^\r\n]*?\}+|\[(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\]])*\][^\s"'` + "`" + `\\;(){}]*|[^\s"'` + "`" + `\\;(){}\[\]]+)`)
 
 // yamlItem marks a host value taken from a YAML block list; nextYamlItem reads that list's following items, at its indent.
@@ -564,6 +564,9 @@ func stripLineComments(text string) string {
 	return strings.Join(lines, "\n")
 }
 
+// jsonEscape is a JSON \u escape of a printable ASCII character.
+var jsonEscape = regexp.MustCompile(`\\u00[2-7][0-9a-fA-F]`)
+
 // localhostLabel is a localhost: or localhost= label, dropped so the host key it introduces is read (localhost:\n  db_host: x).
 var localhostLabel = regexp.MustCompile(`(?i)\b[\w.-]*localhost[ \t]*(?::(\s)|=)`)
 
@@ -576,6 +579,10 @@ var dockerEnv = regexp.MustCompile(`(?m)^([ \t]*ENV[ \t]+[\w.-]+)[ \t]+`)
 // HostValues returns every host that a key, keyword argument, flag or loopback rewrite in text names. A URL's own
 // localhost:port is not one.
 func HostValues(text string) []string {
+	text = jsonEscape.ReplaceAllStringFunc(text, func(e string) string { // {"host":"\u0064b.acme.io"}
+		b, _ := strconv.ParseUint(e[2:], 16, 8)
+		return string(rune(b))
+	})
 	text = dockerEnv.ReplaceAllString(lineJoiner.Replace(escapedBreaks.Replace(text)), "$1=")
 	text = localhostLabel.ReplaceAllString(text, "$1")
 	hosts := hostsIn(text) // a # may be an issue number (#97) rather than a comment, so the text is read both ways
