@@ -201,6 +201,17 @@ func TestFindingPastTheBudgetIsNotCountedAsEvaluated(t *testing.T) {
 	require.Equal(t, before, testutil.ToFloat64(evaluated))
 }
 
+// The vendor rules take at most a third of the time left to the request, so an expiring request keeps its findings.
+func TestVendorRulesLeaveTheRequestItsTime(t *testing.T) {
+	s := prodScanner(t)
+	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app"
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now())
+	defer cancel()
+	in := []analyzeResult{{EntityType: "Borgbase", raw: path[1:]}}
+	require.Len(t, s.applySuppression(ctx, in, []byte("/srv/borgbase"+path+"\n"), nil), 1)
+	require.Empty(t, s.applySuppression(context.Background(), in, []byte("/srv/borgbase"+path+"\n"), nil))
+}
+
 // A generic finding the URL rule drops is counted as evaluated too, so its suppression has a denominator.
 func TestGenericURLSuppressionIsCountedAsEvaluated(t *testing.T) {
 	s := &scanner{vendorMode: suppressionEnforce}

@@ -203,6 +203,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd: app --db-host db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace ('localhost', 'db.acme.io'))",
 		"writeEnv\n\n`REDIS_URL=redis://app:fake@localhost/0`;",
+		"```js\nconst md = `\n```sh\nmake test.\n\n`REDIS_URL=redis://app:fake@localhost/0`;\n```",
 		"Tests set `REDIS_URL=redis://app:fake@localhost/0`.\nProd token: ZmFrZQ==",
 		"const cfg = {\nEnv: `REDIS_URL=redis://app:fake@localhost/0`\n}",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenvironment:\n  PGHOSTADDR:\n\n    203.0.113.7",

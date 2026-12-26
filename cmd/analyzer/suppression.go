@@ -501,6 +501,14 @@ func hexChainNeighbor(data []byte, dashPos, dir int) bool {
 	return true
 }
 
+// minTime returns the earlier of a and b.
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
 // vendorSuppressionBudget bounds the time the vendor rules spend on one request.
 var vendorSuppressionBudget = time.Second
 
@@ -528,6 +536,9 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	verdicts := map[[2]string]verdict{}
 	dummies := map[string]bool{}
 	vendorUntil := time.Now().Add(vendorSuppressionBudget)
+	if d, ok := ctx.Deadline(); ok {
+		vendorUntil = minTime(vendorUntil, time.Now().Add(time.Until(d)/3)) // leave the rest of the request (encoded scanning) its time
+	}
 	for _, f := range in {
 		key := [2]string{f.EntityType, f.raw}
 		v, ok := verdicts[key]
