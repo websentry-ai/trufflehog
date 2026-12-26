@@ -505,7 +505,14 @@ func proseBefore(text []byte) bool {
 			return false
 		}
 		t = bytes.TrimRight(bytes.TrimSuffix(bytes.TrimRight(t, " \t\r"), []byte(`\r`)), " \t")
-		return len(t) == 0 || strings.IndexByte(".;!\n", t[len(t)-1]) >= 0 || bytes.HasSuffix(t, []byte(`\n`))
+		if len(t) == 0 || t[len(t)-1] == '\n' || bytes.HasSuffix(t, []byte(`\n`)) {
+			// after a blank line, unless the line before it carries an expression on (const env =)
+			for t = bytes.TrimRight(t, " \t\r\n"); bytes.HasSuffix(t, []byte(`\n`)) || bytes.HasSuffix(t, []byte(`\r`)); {
+				t = bytes.TrimRight(t[:len(t)-2], " \t\r\n")
+			}
+			return len(t) == 0 || strings.IndexByte("=+-*/%(,[{:?&|<>\\", t[len(t)-1]) < 0
+		}
+		return strings.IndexByte(".;!", t[len(t)-1]) >= 0
 	}
 	if len(text) == 0 || lineStart(text) {
 		return true

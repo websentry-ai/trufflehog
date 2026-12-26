@@ -532,7 +532,7 @@ func LoginAssignment(text string) (name, url string, ok bool) {
 // MONGO_HOSTS=, BOOTSTRAP_SERVERS=, server_name=, DB_IP=, endpoint:, env["PGHOST"] =, putenv("PGHOST", …), name: PGHOST + value: or valueFrom:, -h, -S, --host, --server, --ip), with its value on the same
 // line or the next indented one, as a YAML list item, as a list ([a, b], [::1],db.acme.io), or as a template ({{ .Values.dbHost }}).
 var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|server)(?:s|name|_name)?|addr(?:ess)?|endpoints?|brokers?|[_.-]ip)|ip)(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*(?:,|\r?\n)[ \t]*value(?:From)?[ \t]*:)|(?:^|\s)(?:-h|-S|--host|--server|--ip)(?:[ \t]+|=)?)` +
-	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?(?:\(\s*)?\\?["']?(\{[^\r\n]*?\}+|\[[^\]\r\n]*\][^\s"'` + "`" + `\\;(){}]*|[^\s"'` + "`" + `\\;(){}\[\]]+)`)
+	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?(?:\(\s*)?\\?["']?(\{[^\r\n]*?\}+|\[(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\]\r\n])*\][^\s"'` + "`" + `\\;(){}]*|[^\s"'` + "`" + `\\;(){}\[\]]+)`)
 
 // yamlItem marks a host value taken from a YAML block list; nextYamlItem reads that list's following items, at its indent.
 var yamlItem = regexp.MustCompile(`\n([ \t]*)-[ \t]`)
@@ -583,7 +583,11 @@ func HostValues(text string) []string {
 		}
 		m := []string{text[i[0]:i[1]], text[max(i[2], 0):max(i[3], 0)], text[i[4]:i[5]]}
 		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
-			values := []string{m[2]}
+			v := m[2]
+			if len(v) > 1 && v[0] == '[' && v[len(v)-1] == ']' {
+				v = v[1 : len(v)-1] // a list's own brackets ([localhost, "[::1]"])
+			}
+			values := []string{v}
 			if item := yamlItem.FindStringSubmatch(m[0]); item != nil { // the rest of a YAML block list
 				for read = i[1]; ; {
 					n := nextYamlItem.FindStringSubmatch(text[read:])
@@ -624,7 +628,7 @@ var envHostName = regexp.MustCompile(`(?:^|\s|[{,])name["']?[ \t]*:[ \t]*["']?([
 // loopbackRewrite finds a replace call swapping a quoted loopback address (with an optional @ or // and :port) for
 // something else: a literal, f-string or variable (.replace('localhost', host), re.sub("127.0.0.1", f"db.{r}", s),
 // strings.Replace(dsn, "@localhost:5432", remote, 1)).
-var loopbackRewrite = regexp.MustCompile(`(?i:replace\w*|sub)\(\s*(?:[\w.]+,\s*)?["'](?:@|//)?(?:(?i:localhost)|127\.\d+\.\d+\.\d+|\[?::1\]?)(?::\d+)?["']\s*,\s*(?:[A-Za-z]{0,2}["']([^"'\r\n]+)["']|([A-Za-z_][\w.]*))`)
+var loopbackRewrite = regexp.MustCompile(`(?i:replace\w*|sub)\(\s*(?:[\w.]+,\s*)?\\?["'](?:@|//)?(?:(?i:localhost)|127\.\d+\.\d+\.\d+|\[?::1\]?)(?::\d+)?\\?["']\s*,\s*(?:[A-Za-z]{0,2}\\?["']([^"'\\\r\n]+)\\?["']|([A-Za-z_][\w.]*))`)
 
 // passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, rootpw, PSW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
 var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|pw(?:[^a-z]|$)|psw|(?:^|[^a-z])(?:pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)
