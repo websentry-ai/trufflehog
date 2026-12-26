@@ -579,9 +579,11 @@ func proseBefore(text []byte) bool {
 				t = bytes.TrimRight(t[:len(t)-2], " \t\r\n")
 			}
 			t = bytes.TrimRight(dropComment(t), " \t\r\n")
-			// a lone word may be a template's tag (writeEnv, a blank line, then `x`)
-			last := t[lastLineStart(t):]
-			return len(t) == 0 || strings.IndexByte(carriesOn, t[len(t)-1]) < 0 && bytes.IndexFunc(last, func(r rune) bool { return r >= utf8.RuneSelf || !isIdentByte(byte(r)) }) >= 0
+			// a lone token may be a template's tag (config.writeEnv, a blank line, then `x`) unless it ends a sentence or
+			// closes a fence
+			last := bytes.TrimSpace(t[lastLineStart(t):])
+			return len(t) == 0 || strings.IndexByte(carriesOn, t[len(t)-1]) < 0 &&
+				(bytes.ContainsAny(last, " \t") || strings.IndexByte(".!?", t[len(t)-1]) >= 0 || len(bytes.Trim(last, "`~")) == 0)
 		}
 		return strings.IndexByte(".;!", t[len(t)-1]) >= 0
 	}

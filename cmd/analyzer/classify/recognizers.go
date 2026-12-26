@@ -645,8 +645,8 @@ func hostsIn(text string) []string {
 // joined is a quoted value carried on by an adjacent literal or a +, on the same line or the next.
 var joined = regexp.MustCompile(`^["']\s*(?:\+|[A-Za-z]{0,2}["'])`)
 
-// envHostName is a Kubernetes or compose env entry naming a host variable (name: PGHOSTADDR), whatever its field order.
-var envHostName = regexp.MustCompile(`(?:^|\s|[{,])\\?["']?name\\?["']?[ \t]*:[ \t]*["']?([A-Z0-9_]*(?:HOST|ADDR|SERVER)[A-Z0-9_]*)\b`)
+// envHostName is a Kubernetes or compose env entry naming a host or IP variable (name: PGHOSTADDR, name: DB_IP), whatever its field order.
+var envHostName = regexp.MustCompile(`(?:^|\s|[{,])\\?["']?name\\?["']?[ \t]*:[ \t]*["']?([A-Z0-9_]*(?:HOST|ADDR|SERVER)[A-Z0-9_]*|(?:[A-Z0-9_]*_)?IP(?:_[A-Z0-9_]*)?)\b`)
 
 // loopbackRewrite finds a replace call swapping a quoted or /regex/ loopback address (with an optional @ or // and :port) for
 // something else: a literal, f-string or variable (.replace('localhost', host), re.sub("127.0.0.1", f"db.{r}", s),
