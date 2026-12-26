@@ -634,8 +634,8 @@ func hostsIn(text string) []string {
 	}
 	for _, i := range loopbackRewrite.FindAllStringSubmatchIndex(text, -1) {
 		h := text[max(i[2], 0):max(i[3], 0)] + text[max(i[4], 0):max(i[5], 0)]
-		if joined.MatchString(text[i[1]-1 : min(i[1]+63, len(text))]) {
-			h += "+" // 'localhost' + '.acme.io': the replacement goes on past its first literal
+		if rest := strings.TrimLeft(text[i[1]:], " \t\r\n"); rest == "" || rest[0] != ',' && rest[0] != ')' {
+			h += "+" // the replacement goes on past its literal ('localhost' + x, 'localhost' if t else x)
 		}
 		hosts = append(hosts, h)
 	}
