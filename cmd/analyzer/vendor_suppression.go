@@ -571,7 +571,9 @@ func proseBefore(text []byte) bool {
 				t = bytes.TrimRight(t[:len(t)-2], " \t\r\n")
 			}
 			t = bytes.TrimRight(dropComment(t), " \t\r\n")
-			return len(t) == 0 || strings.IndexByte(carriesOn, t[len(t)-1]) < 0
+			// a lone word may be a template's tag (writeEnv, a blank line, then `x`)
+			last := t[lastLineStart(t):]
+			return len(t) == 0 || strings.IndexByte(carriesOn, t[len(t)-1]) < 0 && bytes.IndexFunc(last, func(r rune) bool { return r >= utf8.RuneSelf || !isIdentByte(byte(r)) }) >= 0
 		}
 		return strings.IndexByte(".;!", t[len(t)-1]) >= 0
 	}
@@ -619,11 +621,7 @@ func proseBefore(text []byte) bool {
 // dropComment cuts a // comment that starts t's last line (real or escaped break, within 4 KiB) or follows a space
 // (const env = // dev.); a URL's // stays.
 func dropComment(t []byte) []byte {
-	lo := max(len(t)-4096, 0)
-	ls := lo + bytes.LastIndexByte(t[lo:], '\n') + 1
-	if j := bytes.LastIndex(t[lo:], []byte(`\n`)); j >= 0 {
-		ls = max(ls, lo+j+2)
-	}
+	ls := lastLineStart(t)
 	for k := ls; ; {
 		j := bytes.Index(t[k:], []byte("//"))
 		if j < 0 {
@@ -638,6 +636,16 @@ func dropComment(t []byte) []byte {
 
 // carriesOn ends a line that carries an expression on to the next (const env =, {, f(a,).
 const carriesOn = "=+-*/%(,[{:?&|<>\\"
+
+// lastLineStart returns where t's last line starts, after a real or escaped break, looking back at most 4 KiB.
+func lastLineStart(t []byte) int {
+	lo := max(len(t)-4096, 0)
+	ls := lo + bytes.LastIndexByte(t[lo:], '\n') + 1
+	if j := bytes.LastIndex(t[lo:], []byte(`\n`)); j >= 0 {
+		ls = max(ls, lo+j+2)
+	}
+	return ls
+}
 
 // codeKeywords lead into an expression, so a backtick after them opens a template.
 var codeKeywords = []string{"return", "yield", "await", "throw", "default", "case", "typeof", "void", "delete", "new", "in", "of", "else", "do"}

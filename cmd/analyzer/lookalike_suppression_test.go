@@ -67,7 +67,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"quoted local host":       "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\nThen connect(host=\"localhost\", port=6379)",
 		"backticked local host":   "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` and `REDIS_HOST=localhost`.",
 		"quoted ipv6 list":        "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\nHosts: [\"[::1]\", \"localhost\"]",
-		"after a paragraph":       "Setup\n\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
+		"after a paragraph":       "## Setup\n\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
 		"comma in a sentence":     "Tests set `REDIS_URL=redis://app:fake@localhost/0`, then run them.",
 		"after a linked line":     "Docs: https://docs.acme.io/setup.\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
 		"after a code block":      "```sh\nmake test\n```\n\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` is local.",
@@ -201,6 +201,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd env: UEdIT1NUPTEwLjAuMC4x",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd: bXlzcWw6Ly9hOmZha2VAZGI=",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd: app --db-host db.acme.io",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace ('localhost', 'db.acme.io'))",
+		"writeEnv\n\n`REDIS_URL=redis://app:fake@localhost/0`;",
 		"Tests set `REDIS_URL=redis://app:fake@localhost/0`.\nProd token: ZmFrZQ==",
 		"const cfg = {\nEnv: `REDIS_URL=redis://app:fake@localhost/0`\n}",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenvironment:\n  PGHOSTADDR:\n\n    203.0.113.7",
@@ -669,7 +671,7 @@ func TestLookalike_FilePathWithoutLeadingSlash(t *testing.T) {
 func TestVendorSuppressionStaysWithinBudget(t *testing.T) {
 	var b strings.Builder
 	for i := 0; b.Len() < 1<<20-200; i++ {
-		fmt.Fprintf(&b, "borgbase /home/deploy%s/app%05d\n", strings.Repeat("/projects", 15), i)
+		fmt.Fprintf(&b, "borgbase /home/deploy%s/app%s\n", strings.Repeat("/projects", 15), strings.Map(func(r rune) rune { return r - '0' + 'a' }, fmt.Sprintf("%05d", i)))
 	}
 	t0 := time.Now()
 	prodScanner(t).scan(context.Background(), []byte(b.String()), 0)
