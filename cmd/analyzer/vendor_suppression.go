@@ -537,12 +537,12 @@ func proseBefore(text []byte) bool {
 	if word := string(text[n:]); word == "" || slices.Contains(codeKeywords, word) {
 		return false
 	}
-	// one word alone may be a tag (writeEnv `x`), so it needs another word or a sentence's punctuation before it
+	// one word alone may be a tag (writeEnv `x`), so it needs another word or a sentence's . ! , before it (after ; it is a statement: init(); writeEnv `x`)
 	rest := text[:n]
 	if len(rest) == 0 || rest[len(rest)-1] != ' ' {
 		return false
 	}
-	if rest = bytes.TrimRight(rest, " \t"); len(rest) > 0 && strings.IndexByte(";.!,", rest[len(rest)-1]) >= 0 {
+	if rest = bytes.TrimRight(rest, " \t"); len(rest) > 0 && strings.IndexByte(".!,", rest[len(rest)-1]) >= 0 {
 		return true
 	}
 	m := len(rest)
