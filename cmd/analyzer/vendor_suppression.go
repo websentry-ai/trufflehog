@@ -546,7 +546,7 @@ func proseBefore(text []byte) bool {
 }
 
 // codeKeywords lead into an expression, so a backtick after them opens a template.
-var codeKeywords = []string{"return", "yield", "await", "throw", "default", "case", "typeof", "new", "in", "of"}
+var codeKeywords = []string{"return", "yield", "await", "throw", "default", "case", "typeof", "void", "delete", "new", "in", "of"}
 
 // proseComma is a comma after a span followed by two words.
 var proseComma = regexp.MustCompile(`^,[ \t]+([A-Za-z]+)[ \t]+[A-Za-z]`)
