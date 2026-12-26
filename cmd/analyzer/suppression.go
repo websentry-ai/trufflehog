@@ -396,7 +396,7 @@ func suppressByContext(data []byte, raw string, requireAll bool, benignAt func(d
 	if len(rb) == 0 {
 		return false
 	}
-	anyBenign := false
+	anyBenign, prev := false, 0 // context stops at an earlier copy of raw, whose own context was already read
 	for off := 0; off+len(rb) <= len(data); {
 		i := bytes.Index(data[off:], rb)
 		if i < 0 {
@@ -409,17 +409,11 @@ func suppressByContext(data []byte, raw string, requireAll bool, benignAt func(d
 			off = pos + 1
 			continue
 		}
-		lo := pos - credentialContextWindow
-		if lo < 0 {
-			lo = 0
-		}
+		lo := max(pos-credentialContextWindow, min(prev, pos))
 		if classify.IsCredentialAssignment(string(data[lo:pos])) {
 			return false
 		}
-		klo := pos - credentialKeywordWindow
-		if klo < 0 {
-			klo = 0
-		}
+		klo := max(pos-credentialKeywordWindow, min(prev, pos))
 		if classify.IsCredentialContext(string(data[klo:pos])) {
 			return false
 		}
@@ -428,7 +422,7 @@ func suppressByContext(data []byte, raw string, requireAll bool, benignAt func(d
 		} else if requireAll {
 			return false
 		}
-		off = pos + 1
+		off, prev = pos+1, end
 	}
 	return anyBenign
 }

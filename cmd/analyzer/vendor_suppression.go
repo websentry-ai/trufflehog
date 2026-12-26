@@ -332,16 +332,16 @@ func labelledBy(data []byte, raw string, window int, isLabel func(before string)
 	if len(rb) == 0 {
 		return false
 	}
-	for off := 0; off+len(rb) <= len(data); {
+	for off, prev := 0, 0; off+len(rb) <= len(data); {
 		i := bytes.Index(data[off:], rb)
 		if i < 0 {
 			break
 		}
 		pos := off + i
-		if isLabel(string(data[charsBefore(data, pos, window):pos])) {
+		if isLabel(string(data[min(max(charsBefore(data, pos, window), prev), pos):pos])) { // an earlier copy of raw is no label
 			return true
 		}
-		off = pos + 1
+		off, prev = pos+1, pos+len(rb)
 	}
 	return false
 }
@@ -553,7 +553,7 @@ func proseBefore(text []byte) bool {
 }
 
 // codeKeywords lead into an expression, so a backtick after them opens a template.
-var codeKeywords = []string{"return", "yield", "await", "throw", "default", "case", "typeof", "void", "delete", "new", "in", "of"}
+var codeKeywords = []string{"return", "yield", "await", "throw", "default", "case", "typeof", "void", "delete", "new", "in", "of", "else", "do"}
 
 // proseComma is a comma after a span followed by two words.
 var proseComma = regexp.MustCompile(`^,[ \t]+([A-Za-z]+)[ \t]+[A-Za-z]`)

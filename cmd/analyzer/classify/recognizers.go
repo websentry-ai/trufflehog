@@ -573,9 +573,17 @@ var dockerEnv = regexp.MustCompile(`(?m)^([ \t]*ENV[ \t]+[\w.-]+)[ \t]+`)
 // HostValues returns every host that a key, keyword argument, flag or loopback rewrite in text names. A URL's own
 // localhost:port is not one.
 func HostValues(text string) []string {
-	var hosts []string
 	text = dockerEnv.ReplaceAllString(lineJoiner.Replace(escapedBreaks.Replace(text)), "$1=")
-	text = stripLineComments(text)
+	hosts := hostsIn(text) // a # may be an issue number (#97) rather than a comment, so the text is read both ways
+	if stripped := stripLineComments(text); stripped != text {
+		hosts = append(hosts, hostsIn(stripped)...)
+	}
+	return hosts
+}
+
+// hostsIn returns the hosts that host keys, YAML lists, env entries and loopback rewrites name in text.
+func hostsIn(text string) []string {
+	var hosts []string
 	read := 0 // the end of the last YAML list read, so a list is walked once
 	for _, i := range hostValuePat.FindAllStringSubmatchIndex(text, -1) {
 		if i[0] < read {
@@ -623,12 +631,12 @@ func HostValues(text string) []string {
 var joined = regexp.MustCompile(`^["'][ \t]*(?:\+|[A-Za-z]{0,2}["'])`)
 
 // envHostName is a Kubernetes or compose env entry naming a host variable (name: PGHOSTADDR), whatever its field order.
-var envHostName = regexp.MustCompile(`(?:^|\s|[{,])name["']?[ \t]*:[ \t]*["']?([A-Z0-9_]*(?:HOST|ADDR|SERVER)[A-Z0-9_]*)\b`)
+var envHostName = regexp.MustCompile(`(?:^|\s|[{,])\\?["']?name\\?["']?[ \t]*:[ \t]*["']?([A-Z0-9_]*(?:HOST|ADDR|SERVER)[A-Z0-9_]*)\b`)
 
-// loopbackRewrite finds a replace call swapping a quoted loopback address (with an optional @ or // and :port) for
+// loopbackRewrite finds a replace call swapping a quoted or /regex/ loopback address (with an optional @ or // and :port) for
 // something else: a literal, f-string or variable (.replace('localhost', host), re.sub("127.0.0.1", f"db.{r}", s),
 // strings.Replace(dsn, "@localhost:5432", remote, 1)).
-var loopbackRewrite = regexp.MustCompile(`(?i:replace\w*|sub)\(\s*(?:[\w.]+,\s*)?\\?["'](?:@|//)?(?:(?i:localhost)|127\.\d+\.\d+\.\d+|\[?::1\]?)(?::\d+)?\\?["']\s*,\s*(?:[A-Za-z]{0,2}\\?["']([^"'\\\r\n]+)\\?["']|([A-Za-z_][\w.]*))`)
+var loopbackRewrite = regexp.MustCompile(`(?i:replace\w*|sub)\(\s*(?:[\w.]+,\s*)?(?:[rRbBuU]{0,2}\\?["']|/)(?:@|//)?(?:(?i:localhost)|127\.\d+\.\d+\.\d+|\[?::1\]?)(?::\d+)?(?:\\?["']|/[a-z]*)\s*,\s*(?:[A-Za-z]{0,2}\\?["']([^"'\\\r\n]+)\\?["']|([A-Za-z_][\w.]*))`)
 
 // passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, rootpw, PSW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
 var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|pw(?:[^a-z]|$)|psw|(?:^|[^a-z])(?:pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)

@@ -187,6 +187,11 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, application_name=\"say \\\" #1\", host=\"db.acme.io\")",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nHosts:\n  - localhost\n\n  - db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'db.acme.io'))",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(re.sub(r'localhost', 'db.acme.io', dsn))",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connectProd({dsn: DATABASE_URL})\n\nconst connectProd = (o) => connect(o.dsn.replace(/localhost/g, 'db.acme.io'))",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nSee PR #97: prod sets `DB_HOST=db.acme.io`.",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\n{\"env\": [{\"value\": \"203.0.113.7\", \"name\": \"PGHOSTADDR\"}]}",
+		"if (ci) { skip() } else writeEnv `REDIS_URL=redis://app:fake@localhost/0`;",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace(\n        'localhost',\n        'db.acme.io',\n    ))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\nfunc connectProd(dsn string) { connect(strings.Replace(dsn, \"@localhost\", remote, 1)) }",
 		"We set `DATABASE_URL=postgresql://app:fake@LOCALHOST/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('LOCALHOST', 'db.acme.io'))",
@@ -614,4 +619,7 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 func TestLookalike_FilePathWithoutLeadingSlash(t *testing.T) {
 	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app"
 	require.Empty(t, prodScanner(t).scan(context.Background(), []byte("borgbase "+path+"\n"), 0))
+	// a repeated copy of a path ending in /keys is not a credential label for the next copy
+	keys := "/home/deploy" + strings.Repeat("/projects", 15) + "/keys"
+	require.Empty(t, prodScanner(t).scan(context.Background(), []byte("borgbase "+keys+"\nborgbase "+keys+"\n"), 0))
 }
