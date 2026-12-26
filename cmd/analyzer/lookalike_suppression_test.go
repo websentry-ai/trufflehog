@@ -197,6 +197,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\n{\"env\": [{\"value\": \"203.0.113.7\", \"name\": \"PGHOSTADDR\"}]}",
 		"if (ci) { skip() } else writeEnv `REDIS_URL=redis://app:fake@localhost/0`;",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd env: UEdIT1NUPTEwLjAuMC4x",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd: bXlzcWw6Ly9hOmZha2VAZGI=",
+		"{\"out\": \"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\\nDB_HOSTS:\\n  - \\\"localhost\\\"\\n  - \\\"db.acme.io\\\"\"}",
 		"```js\n" + strings.Repeat("init();\n", 600) + "writeEnv\n\n`REDIS_URL=redis://app:fake@localhost/0`;\n```",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\n{\"host\":\"\\u0064b.acme.io\"}",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nDB_HOST_PROD=db.acme.io",

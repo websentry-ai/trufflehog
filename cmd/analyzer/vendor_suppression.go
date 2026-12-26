@@ -413,7 +413,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		i := bytes.Index(data[off:], []byte(pw))
 		if i < 0 {
 			return found && !remoteHost(string(data)) && len(encodedParts(context.Background(), data, base64Run.FindAllIndex(data, -1))) == 0 &&
-				!remoteHost(encodedText(data))
+				!encodedVeto(encodedText(data), pw)
 		}
 		s, e := off+i, off+i+len(pw)
 		off = e
@@ -526,6 +526,9 @@ func fenceLines(data []byte) []int {
 func remoteHost(text string) bool {
 	return slices.ContainsFunc(classify.HostValues(text), func(h string) bool { return !isLoopback(h) })
 }
+
+// encodedVeto reports decoded text that names a remote host or holds pw (mysql://a:fake@db), which may be another login.
+func encodedVeto(text, pw string) bool { return strings.Contains(text, pw) || remoteHost(text) }
 
 // encodedText is the readable text that base64 runs of any length decode to, so a short encoded host setting
 // (PGHOST=10.0.0.1) is read too.

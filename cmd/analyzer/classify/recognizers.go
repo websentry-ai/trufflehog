@@ -570,8 +570,8 @@ var jsonEscape = regexp.MustCompile(`\\u00[2-7][0-9a-fA-F]`)
 // localhostLabel is a localhost: or localhost= label, dropped so the host key it introduces is read (localhost:\n  db_host: x).
 var localhostLabel = regexp.MustCompile(`(?i)\b[\w.-]*localhost[ \t]*(?::(\s)|=)`)
 
-// escapedBreaks reads a JSON-escaped line break as the break it stands for.
-var escapedBreaks = strings.NewReplacer(`\r\n`, "\n", `\n`, "\n")
+// escapedBreaks reads a JSON-escaped line break or quote as the character it stands for.
+var escapedBreaks = strings.NewReplacer(`\r\n`, "\n", `\n`, "\n", `\"`, `"`)
 
 // dockerEnv is a Dockerfile's space-separated ENV KEY value, read as KEY=value.
 var dockerEnv = regexp.MustCompile(`(?m)^([ \t]*ENV[ \t]+[\w.-]+)[ \t]+`)
