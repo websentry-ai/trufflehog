@@ -601,6 +601,9 @@ func HostValues(text string) []string {
 					hosts = append(hosts, h)
 				}
 			}
+			if joined.MatchString(text[i[1]:min(i[1]+16, len(text))]) {
+				hosts = append(hosts, m[2]+"+") // "localhost" ".acme.io" or "localhost" + suffix: a longer host
+			}
 		}
 	}
 	for _, m := range envHostName.FindAllStringSubmatch(text, -1) {
@@ -612,12 +615,16 @@ func HostValues(text string) []string {
 	return hosts
 }
 
+// joined is a quoted value carried on by an adjacent literal or a +.
+var joined = regexp.MustCompile(`^["'][ \t]*(?:\+|[A-Za-z]{0,2}["'])`)
+
 // envHostName is a Kubernetes or compose env entry naming a host variable (name: PGHOSTADDR), whatever its field order.
 var envHostName = regexp.MustCompile(`(?:^|\s|[{,])name["']?[ \t]*:[ \t]*["']?([A-Z0-9_]*(?:HOST|ADDR|SERVER)[A-Z0-9_]*)\b`)
 
-// loopbackRewrite finds a quoted loopback address (with an optional @ or // and :port) swapped for something else: a literal, f-string or variable
-// (.replace('localhost', 'db.acme.io'), .replace("127.0.0.1", f"db.{region}.acme.io"), .replace('localhost', host)).
-var loopbackRewrite = regexp.MustCompile(`["'](?:@|//)?(?:(?i:localhost)|127\.\d+\.\d+\.\d+|\[?::1\]?)(?::\d+)?["'][ \t]*,[ \t]*(?:[A-Za-z]{0,2}["']([^"'\r\n]+)["']|([A-Za-z_][\w.]*))`)
+// loopbackRewrite finds a replace call swapping a quoted loopback address (with an optional @ or // and :port) for
+// something else: a literal, f-string or variable (.replace('localhost', host), re.sub("127.0.0.1", f"db.{r}", s),
+// strings.Replace(dsn, "@localhost:5432", remote, 1)).
+var loopbackRewrite = regexp.MustCompile(`(?i:replace\w*|sub)\((?:[\w.]+,[ \t]*)?["'](?:@|//)?(?:(?i:localhost)|127\.\d+\.\d+\.\d+|\[?::1\]?)(?::\d+)?["'][ \t]*,[ \t]*(?:[A-Za-z]{0,2}["']([^"'\r\n]+)["']|([A-Za-z_][\w.]*))`)
 
 // passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, rootpw, PSW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
 var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|pw(?:[^a-z]|$)|psw|(?:^|[^a-z])(?:pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)
