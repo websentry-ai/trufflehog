@@ -721,7 +721,7 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 	if strings.Trim(rest, ".,;:!?") != "" {
 		return "", false, false
 	}
-	raw = strings.TrimRight(strings.ReplaceAll(raw, `\/`, "/"), ";,") // a shell statement's ; or a flow list's ,
+	raw = strings.TrimRight(strings.ReplaceAll(raw, `\/`, "/"), ";,\\") // a shell statement's ;, a flow list's , or an escaped quote's \
 	if len(raw) > 5 && strings.EqualFold(raw[:5], "jdbc:") {
 		raw = raw[5:]
 	}

@@ -502,7 +502,7 @@ func hexChainNeighbor(data []byte, dashPos, dir int) bool {
 }
 
 // vendorSuppressionBudget bounds the time the vendor rules spend on one request.
-const vendorSuppressionBudget = time.Second
+var vendorSuppressionBudget = time.Second
 
 // shapes counts token shapes across the WHOLE request, not the window being
 // scanned: bulk-list suppression asks whether a value is one of many alike in
@@ -523,6 +523,7 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 		suppress bool
 		reason   string
 		mode     suppressionMode
+		vendor   bool // the vendor rules ran, within their budget
 	}
 	verdicts := map[[2]string]verdict{}
 	dummies := map[string]bool{}
@@ -539,11 +540,12 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 				vendorMode = suppressionOff // the vendor rules read the whole request per value, so a huge inventory keeps the rest
 			}
 			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data, dummies, vendorMode)
+			v.vendor = vendorMode != suppressionOff
 			verdicts[key] = v
 		}
 		// Every finding that reaches the vendor rules (a login, a URL or UUID, a vendor shape) is counted,
 		// so each vendor suppression has a denominator.
-		if s.vendorMode != suppressionOff && (!v.suppress || strings.HasPrefix(v.reason, "vendor_")) {
+		if v.vendor && (!v.suppress || strings.HasPrefix(v.reason, "vendor_")) {
 			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
 		}
 		suppress, reason, mode := v.suppress, v.reason, v.mode

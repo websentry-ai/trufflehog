@@ -189,6 +189,18 @@ func TestFilePathIsCountedAsEvaluated(t *testing.T) {
 	require.Equal(t, 1.0, testutil.ToFloat64(suppressed)-beforeSuppressed, "the path is dropped")
 }
 
+// Past the vendor budget the vendor rules do not run, so the finding is kept and not counted as evaluated.
+func TestFindingPastTheBudgetIsNotCountedAsEvaluated(t *testing.T) {
+	defer func(b time.Duration) { vendorSuppressionBudget = b }(vendorSuppressionBudget)
+	vendorSuppressionBudget = 0
+	s := prodScanner(t)
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues("Borgbase", s.vendorMode.String())
+	before := testutil.ToFloat64(evaluated)
+	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app"
+	require.NotEmpty(t, s.scan(context.Background(), []byte("/srv/borgbase"+path+"\n"), 0), "the path is kept")
+	require.Equal(t, before, testutil.ToFloat64(evaluated))
+}
+
 // A generic finding the URL rule drops is counted as evaluated too, so its suppression has a denominator.
 func TestGenericURLSuppressionIsCountedAsEvaluated(t *testing.T) {
 	s := &scanner{vendorMode: suppressionEnforce}
