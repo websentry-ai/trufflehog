@@ -313,6 +313,9 @@ const (
 // reporting each credential found over the encoded run it came from. Runs a
 // named finding already covers are skipped, and so is anything that decodes to
 // binary, such as an image.
+// decodedKey marks text decoded from a base64 run, which is scanned without the request around it.
+type decodedKey struct{}
+
 func (s *scanner) scanEncoded(ctx context.Context, data []byte, threshold float64, kept []analyzeResult) []analyzeResult {
 	var out []analyzeResult
 	decodedBytes := 0
@@ -342,7 +345,7 @@ func (s *scanner) scanEncoded(ctx context.Context, data []byte, threshold float6
 		// The decoded text is scanned on its own. Auth context just before the run
 		// ("Authorization: Basic <run>") is read where it is, in the request.
 		before := customdetectors.HasLoginContextBefore(data, part.from)
-		found := s.scanText(customdetectors.WithLoginContextBefore(ctx, before), decoded, threshold)
+		found := s.scanText(context.WithValue(customdetectors.WithLoginContextBefore(ctx, before), decodedKey{}, true), decoded, threshold)
 		hasNamed := false
 		for _, f := range found {
 			hasNamed = hasNamed || !isGenericDetectorName(f.EntityType)

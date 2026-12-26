@@ -7,6 +7,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
@@ -396,7 +397,7 @@ func suppressByContext(data []byte, raw string, requireAll bool, benignAt func(d
 	if len(rb) == 0 {
 		return false
 	}
-	anyBenign := false
+	anyBenign, prev := false, 0 // context stops at an earlier copy of raw, whose own context was already read
 	for off := 0; off+len(rb) <= len(data); {
 		i := bytes.Index(data[off:], rb)
 		if i < 0 {
@@ -409,17 +410,11 @@ func suppressByContext(data []byte, raw string, requireAll bool, benignAt func(d
 			off = pos + 1
 			continue
 		}
-		lo := pos - credentialContextWindow
-		if lo < 0 {
-			lo = 0
-		}
+		lo := max(pos-credentialContextWindow, min(prev, pos))
 		if classify.IsCredentialAssignment(string(data[lo:pos])) {
 			return false
 		}
-		klo := pos - credentialKeywordWindow
-		if klo < 0 {
-			klo = 0
-		}
+		klo := max(pos-credentialKeywordWindow, min(prev, pos))
 		if classify.IsCredentialContext(string(data[klo:pos])) {
 			return false
 		}
@@ -428,7 +423,7 @@ func suppressByContext(data []byte, raw string, requireAll bool, benignAt func(d
 		} else if requireAll {
 			return false
 		}
-		off = pos + 1
+		off, prev = pos+1, end
 	}
 	return anyBenign
 }
@@ -506,6 +501,17 @@ func hexChainNeighbor(data []byte, dashPos, dir int) bool {
 	return true
 }
 
+// minTime returns the earlier of a and b.
+func minTime(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// vendorSuppressionBudget bounds the time the vendor rules spend on one request.
+var vendorSuppressionBudget = time.Second
+
 // shapes counts token shapes across the WHOLE request, not the window being
 // scanned: bulk-list suppression asks whether a value is one of many alike in
 // the document, and a window cannot answer that.
@@ -519,8 +525,41 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
+	// The verdict depends only on the detector and value, so a value repeated across the request is
+	// judged once; a dummy login depends only on its password, so distinct URLs sharing one are checked once.
+	type verdict struct {
+		suppress bool
+		reason   string
+		mode     suppressionMode
+		vendor   bool // the vendor rules ran, within their budget
+	}
+	verdicts := map[[2]string]verdict{}
+	dummies := map[string]bool{}
+	vendorUntil := time.Now().Add(vendorSuppressionBudget)
+	if d, ok := ctx.Deadline(); ok {
+		vendorUntil = minTime(vendorUntil, time.Now().Add(time.Until(d)/3)) // leave the rest of the request (encoded scanning) its time
+	}
 	for _, f := range in {
-		suppress, reason, mode := s.decideAny(f, shapes, data)
+		key := [2]string{f.EntityType, f.raw}
+		v, ok := verdicts[key]
+		if pw, dummy := dummyCandidate(f.raw); dummy && ctx.Value(decodedKey{}) != nil {
+			dummies[pw] = false // the dummy-login rule reads the whole request, which decoded text is scanned without
+		}
+		if !ok {
+			vendorMode := s.vendorMode
+			if time.Now().After(vendorUntil) {
+				vendorMode = suppressionOff // the vendor rules read the whole request per value, so a huge inventory keeps the rest
+			}
+			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data, dummies, vendorMode)
+			v.vendor = vendorMode != suppressionOff
+			verdicts[key] = v
+		}
+		// Every finding that reaches the vendor rules (a login, a URL or UUID, a vendor shape) is counted,
+		// so each vendor suppression has a denominator.
+		if v.vendor && (!v.suppress || strings.HasPrefix(v.reason, "vendor_")) {
+			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
+		}
+		suppress, reason, mode := v.suppress, v.reason, v.mode
 		if !suppress {
 			kept = append(kept, f)
 			continue
@@ -538,23 +577,32 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	return kept
 }
 
-func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte) (bool, string, suppressionMode) {
+func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, dummies map[string]bool, vendorMode suppressionMode) (bool, string, suppressionMode) {
 	if s.mode != suppressionOff {
 		if suppress, reason := decideSuppression(f, shapes, data); suppress {
 			return true, reason, s.mode
 		}
 	}
-	if s.vendorMode != suppressionOff && isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
-		if suppress, reason := decideURLAndUUID(f, data); suppress {
-			return true, reason, s.vendorMode
+	if pw, ok := dummyCandidate(f.raw); ok && vendorMode != suppressionOff {
+		dummy, seen := dummies[pw]
+		if !seen {
+			dummy = dummyLogin(f, data)
+			if dummies != nil {
+				dummies[pw] = dummy
+			}
+		}
+		if dummy {
+			return true, reasonVendorStructuralNoise, vendorMode
 		}
 	}
-	if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) {
-		if isCuratedVendor(f.EntityType) {
-			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
+	if vendorMode != suppressionOff && isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
+		if suppress, reason := decideURLAndUUID(f, data); suppress {
+			return true, reason, vendorMode
 		}
+	}
+	if vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) {
 		if suppress, reason := decideVendorSuppression(f, data); suppress {
-			return true, reason, s.vendorMode
+			return true, reason, vendorMode
 		}
 	}
 	return false, "", suppressionOff

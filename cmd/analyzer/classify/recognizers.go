@@ -492,8 +492,174 @@ func IsCredentialAssignment(before string) bool {
 // labelled as a real key; a benign "Jira Cloud ID:" tail (ends in id) does not match.
 var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)[\"'`\\] ]*[:=]\\s*[\"'`]?\\s*$")
 
+// keyLabelPat finds a credential word starting a word or camel part, or glued to a vendor name (tomorrowiokey), in the
+// text before a value (tomorrowKey =, TOMORROW_KEYS:, maxmind license, tomorrowkey=, Secret access key),
+// whatever the syntax between them, and may be followed by another camel part (tomorrowApiKeyValue, tokenValue); a word
+// that merely contains one (monkey, tomorrowKeyboard, KEYBOARD) does not count. The password slot of
+// curl's --user account: also counts.
+var keyLabelPat = regexp.MustCompile("(?:Key|License|Token|Secret|Password|Credential|Auth)s?(?:[^a-z]|$)|(?:[a-z0-9](?:KEY|LICENSE|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)|(?:^|[^A-Za-z])(?i:key|license|token|secret|password|credential|auth)|(?i:(?:license|api|secret|access|auth|app|client|private|user|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license|secret|password)))(?i:s)?(?:[^A-Za-z]|$)|(?:(?:^|[^A-Za-z])(?:key|license|token|secret|password|credential|auth)|(?:license|api|secret|access|auth|app|client|private|user|tomorrow|maxmind|geoip)(?:io|api|license)?(?:key|token|license|secret|password))s?[A-Z]|(?:^|\\s)(?:-[A-Za-z]*u|-?-?user)[\\s=]*['\"]?[^\\s'\":]*['\"]?:['\"]?$")
+
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)
+}
+
+func IsKeyLabel(before string) bool {
+	return keyLabelPat.MatchString(lineJoiner.Replace(before))
+}
+
+// lineJoiner reads a shell line continuation (backslash, newline) as the space it stands for.
+var lineJoiner = strings.NewReplacer("\\\r\n", " ", "\\\n", " ")
+
+// loginAssignmentPat is code that only assigns a URL to a name: KEY = "<url>", const KEY = '<url>', "key": "<url>", KEY=<url>;.
+var loginAssignmentPat = regexp.MustCompile(`^\s*(?:(?:export|const|let|var)\s+)?` + quotedOrBare(`([A-Za-z_](?:[\w.-]*\w)?)`) +
+	`\s*(?::=|[:=])\s*` + quotedOrBare(`([A-Za-z][\w+.:-]*://[^\s"'\\]+)`) + `\s*;?\s*$`)
+
+// quotedOrBare matches group in matching quotes (escaped, double or single) or bare, as four alternative groups.
+func quotedOrBare(group string) string {
+	return `(?:\\"` + group + `\\"|"` + group + `"|'` + group + `'|` + group + `)`
+}
+
+// LoginAssignment returns the name and URL that text only assigns.
+func LoginAssignment(text string) (name, url string, ok bool) {
+	m := loginAssignmentPat.FindStringSubmatch(text)
+	if m == nil {
+		return "", "", false
+	}
+	return strings.Join(m[1:5], ""), strings.Join(m[5:9], ""), true
+}
+
+// hostValuePat finds the hosts a key, keyword argument or flag names (DB_HOST=, dbHost:, PGHOSTADDR=, DB_ADDRESS=, HOST_NAME=,
+// MONGO_HOSTS=, BOOTSTRAP_SERVERS=, server_name=, DB_IP=, endpoint:, env["PGHOST"] =, putenv("PGHOST", …), name: PGHOST + value: or valueFrom:, -h, -S, --host, --server, --ip), with its value on the same
+// line or the next indented one, as a YAML list item, as a list ([a, b], [::1],db.acme.io), or as a template ({{ .Values.dbHost }}).
+var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|server)(?:s|name|_name)?|addr(?:ess)?|endpoints?|brokers?|[_.-]ip)(?:[_.-][a-z0-9]+)?|ip)(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*(?:,|\r?\n)[ \t]*value(?:From)?[ \t]*:)|(?:^|[\s"'\[,(])(?:-h|-S|--host|--server|--ip)(?:\\?["']?[ \t]*,[ \t]*|[ \t]+|=)?|(?:^|[\s"'\[,(])--(?:[\w-]*[_-])?(?:host(?:name)?|server|ip|addr(?:ess)?|endpoints?|brokers?)(?:\\?["']?[ \t]*,[ \t]*|[ \t]+|=))` +
+	`[ \t]*(?:(?:\r?\n[ \t]*)+(?:-[ \t]+)?)?(?:\(\s*)?(?:\\?["']){0,3}(\{[^\r\n]*?\}+|\[(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\]])*\][^\s"'` + "`" + `\\;(){}]*|[^\s"'` + "`" + `\\;(){}\[\]]+)`)
+
+// yamlItem marks a host value taken from a YAML block list; nextYamlItem reads that list's following items, at its indent.
+var yamlItem = regexp.MustCompile(`\n([ \t]*)-[ \t]`)
+var nextYamlItem = regexp.MustCompile(`^["']?(?:[ \t]*\r?\n)+([ \t]*)-[ \t]+["']?([^\s"',#]+)`)
+
+// stripLineComments drops YAML and shell comments: a # at a line's start or after a blank, outside quotes, to its end.
+func stripLineComments(text string) string {
+	if !strings.Contains(text, "#") {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		var quote byte
+		for j := 0; j < len(l); j++ {
+			switch c := l[j]; {
+			case quote != 0:
+				if c == '\\' {
+					j++ // an escaped character
+				} else if c == quote {
+					quote = 0
+				}
+			case c == '"' || c == '\'':
+				quote = c
+			case c == '#' && (j == 0 || l[j-1] == ' ' || l[j-1] == '\t'):
+				lines[i], j = l[:j], len(l)
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// jsonEscape is a JSON \u escape of a printable ASCII character.
+var jsonEscape = regexp.MustCompile(`\\u00[2-7][0-9a-fA-F]`)
+
+// localhostLabel is a localhost: or localhost= label, dropped so the host key it introduces is read (localhost:\n  db_host: x).
+var localhostLabel = regexp.MustCompile(`(?i)\b[\w.-]*localhost[ \t]*(?::(\s)|=)`)
+
+// escapedBreaks reads a JSON-escaped line break or quote as the character it stands for.
+var escapedBreaks = strings.NewReplacer(`\r\n`, "\n", `\n`, "\n", `\"`, `"`)
+
+// dockerEnv is a Dockerfile's space-separated ENV KEY value, read as KEY=value.
+var dockerEnv = regexp.MustCompile(`(?m)^([ \t]*ENV[ \t]+[\w.-]+)[ \t]+`)
+
+// HostValues returns every host that a key, keyword argument, flag or loopback rewrite in text names. A URL's own
+// localhost:port is not one.
+func HostValues(text string) []string {
+	text = jsonEscape.ReplaceAllStringFunc(text, func(e string) string { // {"host":"\u0064b.acme.io"}
+		b, _ := strconv.ParseUint(e[2:], 16, 8)
+		return string(rune(b))
+	})
+	text = dockerEnv.ReplaceAllString(lineJoiner.Replace(escapedBreaks.Replace(text)), "$1=")
+	text = localhostLabel.ReplaceAllString(text, "$1")
+	hosts := hostsIn(text) // a # may be an issue number (#97) rather than a comment, so the text is read both ways
+	if stripped := stripLineComments(text); stripped != text {
+		hosts = append(hosts, hostsIn(stripped)...)
+	}
+	return hosts
+}
+
+// hostsIn returns the hosts that host keys, YAML lists, env entries and loopback rewrites name in text.
+func hostsIn(text string) []string {
+	var hosts []string
+	read := 0 // the end of the last YAML list read, so a list is walked once
+	for _, i := range hostValuePat.FindAllStringSubmatchIndex(text, -1) {
+		if i[0] < read {
+			continue
+		}
+		m := []string{text[i[0]:i[1]], text[max(i[2], 0):max(i[3], 0)], text[i[4]:i[5]]}
+		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
+			v := m[2]
+			if len(v) > 1 && v[0] == '[' && v[len(v)-1] == ']' {
+				v = v[1 : len(v)-1] // a list's own brackets ([localhost, "[::1]"])
+			}
+			values := []string{v}
+			if item := yamlItem.FindStringSubmatch(m[0]); item != nil { // the rest of a YAML block list
+				for read = i[1]; ; {
+					n := nextYamlItem.FindStringSubmatch(text[read:min(read+4096, len(text))])
+					if n == nil || n[1] != item[1] {
+						break
+					}
+					values, read = append(values, n[2]), read+len(n[0])
+				}
+			}
+			for _, h := range strings.Split(strings.Join(values, ","), ",") {
+				if h = strings.Trim(h, " \t\r\n\"'"); !strings.Contains(h, "]:") {
+					h = strings.Trim(strings.Trim(h, "[]"), " \t\r\n\"'") // a list bracket, not [::1]:5432
+				}
+				if h != "" {
+					hosts = append(hosts, h)
+				}
+			}
+			if joined.MatchString(text[i[1]:min(i[1]+64, len(text))]) {
+				hosts = append(hosts, m[2]+"+") // "localhost" ".acme.io" or "localhost" + suffix: a longer host
+			}
+		}
+	}
+	for _, m := range envHostName.FindAllStringSubmatch(text, -1) {
+		hosts = append(hosts, m[1]) // its value may come before or after it, so the entry itself counts
+	}
+	for _, i := range loopbackRewrite.FindAllStringSubmatchIndex(text, -1) {
+		h := text[max(i[2], 0):max(i[3], 0)] + text[max(i[4], 0):max(i[5], 0)]
+		if rest := strings.TrimLeft(text[i[1]:], " \t\r\n"); rest == "" || rest[0] != ',' && rest[0] != ')' {
+			h += "+" // the replacement goes on past its literal ('localhost' + x, 'localhost' if t else x)
+		}
+		hosts = append(hosts, h)
+	}
+	return hosts
+}
+
+// joined is a quoted value carried on by an adjacent literal or a +, on the same line or the next.
+var joined = regexp.MustCompile(`^["']\s*(?:\+|[A-Za-z]{0,2}["'])`)
+
+// envHostName is a Kubernetes or compose env entry naming a host or IP variable (name: PGHOSTADDR, name: DB_IP), whatever its field order.
+var envHostName = regexp.MustCompile(`(?:^|\s|[{,])\\?["']?name\\?["']?[ \t]*:[ \t]*["']?([A-Z0-9_]*(?:HOST|ADDR|SERVER)[A-Z0-9_]*|(?:[A-Z0-9_]*_)?IP(?:_[A-Z0-9_]*)?)\b`)
+
+// loopbackRewrite finds a replace call whose quoted or /regex/ pattern names a loopback address (\blocalhost\b, @localhost:5432) for
+// something else: a literal, f-string or variable (.replace('localhost', host), re.sub("127.0.0.1", f"db.{r}", s),
+// strings.Replace(dsn, "@localhost:5432", remote, 1)).
+var loopbackRewrite = regexp.MustCompile(`(?i:replace\w*|sub)\s*\(\s*(?:[\w.]+,\s*)?(?:\w+\s*=\s*)?(?:[rRbBuU]{0,2}\\?["'][^"'\r\n]*?|/[^/\r\n]*?)(?:(?i:localhost)|127(?:\\?\.\d+){3}|::1)[^"'/\r\n]*?(?:\\?["']|/[a-z]*)\s*,\s*(?:\w+\s*=\s*)?(?:[A-Za-z]{0,2}\\?["']([^"'\\\r\n]+)\\?["']|([A-Za-z_][\w.]*))`)
+
+// passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, rootpw, PSW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
+var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|pw(?:[^a-z]|$)|psw|(?:^|[^a-z])(?:pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)
+
+// IsPasswordHint reports text that may introduce a password: a key label or a password label or flag.
+func IsPasswordHint(before string) bool {
+	before = lineJoiner.Replace(before)
+	return keyLabelPat.MatchString(before) || passwordHintPat.MatchString(before)
 }
 
 var credentialContextPat = regexp.MustCompile("(?i)\\b(?:secret|api[_-]?key|apikey|password|passwd|private[_-]?key|signing|credential|access[_-]?key|auth[_-]?token|bearer|keys?)\\b")
@@ -752,6 +918,21 @@ func isPlainSettingValue(key, val string) bool {
 	return false
 }
 
+// IsFilePath matches an absolute or home-relative path whose every name is a
+// word (/Users/jdoe/projects/frontend-app). Random key text fails the word test.
+func IsFilePath(v string) bool {
+	rest := strings.TrimPrefix(v, "~")
+	if !strings.HasPrefix(rest, "/") || strings.Count(rest, "/") < 3 {
+		return false
+	}
+	for _, w := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/._-", r) }) {
+		if !isPronounceableSeg(w) || strings.ToLower(w[1:]) != w[1:] {
+			return false
+		}
+	}
+	return true
+}
+
 func IsCodeLike(v string) bool {
 	return codeDelimPat.MatchString(v) || dottedIdentPat.MatchString(v)
 }
@@ -902,6 +1083,41 @@ var placeholderPasswords = map[string]bool{
 	"postgres": true, "mysql": true, "anonymous": true, "tiger": true, "default": true, "test": true,
 }
 
+// unusedPasswords are words people write as a login's password when it is not
+// meant to work. They count only as the whole password of a URL login with a
+// plain username; elsewhere a short word can be a real password.
+var unusedPasswords = map[string]bool{"unused": true, "fake": true, "invalid": true}
+
+func IsUnusedPassword(v string) bool { return unusedPasswords[strings.ToLower(v)] }
+
+// IsPlainUsername matches a short lowercase account name (app, svc, studio,
+// deploy-bot, user1) rather than a token: at most twelve characters, at most
+// two digits and only at the end, and every letter run longer than four reads as a word.
+func IsPlainUsername(v string) bool {
+	if v == "" || len(v) > 12 {
+		return false
+	}
+	digits := 0
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		switch {
+		case c >= '0' && c <= '9':
+			digits++
+		case (c < 'a' || c > 'z') && c != '_' && c != '-' && c != '.':
+			return false
+		}
+	}
+	if digits > 2 || strings.ContainsAny(strings.TrimRight(v, "0123456789"), "0123456789") || len(v) > 8 && strings.Trim(v, "0123456789abcdef") == "" {
+		return false
+	}
+	for _, w := range strings.FieldsFunc(v, func(r rune) bool { return r < 'a' || r > 'z' }) {
+		if len(w) > 4 && !isPronounceableSeg(w) {
+			return false
+		}
+	}
+	return true
+}
+
 // IsAtlassianNoise matches only non-credential shapes for the Atlassian/JiraToken
 // built-in detectors: UUIDs and UUID fragments, mongo/hex object ids, all-lowercase
 // dictionary kebab keys, and dictionary camelCase identifiers. Real Atlassian tokens
@@ -919,6 +1135,34 @@ func IsAtlassianNoise(v string) bool {
 
 // IsWordConcat reports a camelCase identifier made of dictionary-like words.
 func IsWordConcat(v string) bool { return isWordConcatToken(v) }
+
+// IsIdentifierName is a stricter IsWordConcat for detectors whose keys can be
+// letters only: every camel segment must read as a word, with at most one of
+// two letters. About 3 in 100,000 random 16-character keys pass; IsWordConcat
+// passes about 2 in 100.
+func IsIdentifierName(v string) bool {
+	if !isWordConcatToken(v) {
+		return false
+	}
+	short := 0
+	for _, s := range splitCamel(v) {
+		if !isPronounceableSeg(s) || strings.ToLower(s[1:]) != s[1:] {
+			return false
+		}
+		run := 0
+		for i := 0; i < len(s); i++ {
+			if strings.IndexByte("aeiouy", s[i]|0x20) >= 0 {
+				run = 0
+			} else if run++; run > 3 {
+				return false
+			}
+		}
+		if len(s) < 3 {
+			short++
+		}
+	}
+	return short <= 1
+}
 
 func isKebabDictionary(v string) bool {
 	if !strings.Contains(v, "-") {

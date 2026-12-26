@@ -14,6 +14,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
+
+	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
 )
 
 func histogramSampleCount(t *testing.T, h prometheus.Histogram) uint64 {
@@ -154,4 +156,82 @@ func TestVendorEvaluationBeforeAnEncodedRunIsCountedOnce(t *testing.T) {
 	before := testutil.ToFloat64(label)
 	s.scan(context.Background(), []byte("https://svc:Kq7xP2mR9vTw4yZ8@h.co/x "+encoded), 0)
 	require.Equal(t, 1.0, testutil.ToFloat64(label)-before)
+}
+
+// A repeated value is counted as evaluated once per finding, though judged once, so the suppression rate stays a rate.
+func TestRepeatedFindingIsCountedPerFinding(t *testing.T) {
+	s := prodScanner(t)
+	label := vendorFindingsEvaluatedTotal.WithLabelValues("URI", s.vendorMode.String())
+	before := testutil.ToFloat64(label)
+	login := "API=https://deploy:fake@api.acme.io/v1\n"
+	s.scan(context.Background(), []byte(login+strings.Repeat("filler text\n", 700)+login), 0)
+	require.Equal(t, 2.0, testutil.ToFloat64(label)-before, "a repeated value is counted per finding")
+}
+
+// A dummy login from a detector outside the curated set is counted as evaluated, so its suppressions have a denominator.
+func TestDummyLoginIsCountedAsEvaluated(t *testing.T) {
+	s := prodScanner(t)
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues("Redis", s.vendorMode.String())
+	before := testutil.ToFloat64(evaluated)
+	require.Empty(t, s.scan(context.Background(), []byte("Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\n"), 0))
+	require.Equal(t, 1.0, testutil.ToFloat64(evaluated)-before)
+}
+
+// Every vendor finding is counted as evaluated, so a suppression of any vendor has a denominator.
+func TestFilePathIsCountedAsEvaluated(t *testing.T) {
+	s := prodScanner(t)
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues("Borgbase", s.vendorMode.String())
+	suppressed := findingsSuppressedTotal.WithLabelValues(reasonVendorStructuralCode, "Borgbase", s.vendorMode.String())
+	before, beforeSuppressed := testutil.ToFloat64(evaluated), testutil.ToFloat64(suppressed)
+	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app" // the 148-152 characters Borgbase reads
+	s.scan(context.Background(), []byte("/srv/borgbase"+path+"\n"), 0)
+	require.Equal(t, testutil.ToFloat64(suppressed)-beforeSuppressed, testutil.ToFloat64(evaluated)-before)
+	require.Equal(t, 1.0, testutil.ToFloat64(suppressed)-beforeSuppressed, "the path is dropped")
+}
+
+// Past the vendor budget the vendor rules do not run, so the finding is kept and not counted as evaluated.
+func TestFindingPastTheBudgetIsNotCountedAsEvaluated(t *testing.T) {
+	defer func(b time.Duration) { vendorSuppressionBudget = b }(vendorSuppressionBudget)
+	vendorSuppressionBudget = 0
+	s := prodScanner(t)
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues("Borgbase", s.vendorMode.String())
+	before := testutil.ToFloat64(evaluated)
+	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app"
+	require.NotEmpty(t, s.scan(context.Background(), []byte("/srv/borgbase"+path+"\n"), 0), "the path is kept")
+	require.Equal(t, before, testutil.ToFloat64(evaluated))
+}
+
+// The vendor rules take at most a third of the time left to the request, so an expiring request keeps its findings.
+func TestVendorRulesLeaveTheRequestItsTime(t *testing.T) {
+	s := prodScanner(t)
+	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app"
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now())
+	defer cancel()
+	in := []analyzeResult{{EntityType: "Borgbase", raw: path[1:]}}
+	require.Len(t, s.applySuppression(ctx, in, []byte("/srv/borgbase"+path+"\n"), nil), 1)
+	require.Empty(t, s.applySuppression(context.Background(), in, []byte("/srv/borgbase"+path+"\n"), nil))
+}
+
+// A generic finding the URL rule drops is counted as evaluated too, so its suppression has a denominator.
+func TestGenericURLSuppressionIsCountedAsEvaluated(t *testing.T) {
+	s := &scanner{vendorMode: suppressionEnforce}
+	secret := "9xKq2vRt8mNpQrLwZbNhT4yUc6"
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues(customdetectors.EntropyName, s.vendorMode.String())
+	suppressed := findingsSuppressedTotal.WithLabelValues(reasonVendorStructuralInURL, customdetectors.EntropyName, s.vendorMode.String())
+	before, beforeSuppressed := testutil.ToFloat64(evaluated), testutil.ToFloat64(suppressed)
+	kept := s.applySuppression(context.Background(), []analyzeResult{{EntityType: customdetectors.EntropyName, raw: secret}}, []byte("https://example.com/x?t="+secret), nil)
+	require.Empty(t, kept)
+	require.Equal(t, 1.0, testutil.ToFloat64(suppressed)-beforeSuppressed)
+	require.Equal(t, 1.0, testutil.ToFloat64(evaluated)-before)
+}
+
+// A finding the false-positive gate drops never reaches the vendor rules, so it is not counted as vendor-evaluated.
+func TestFindingDroppedBeforeTheVendorGateIsNotCounted(t *testing.T) {
+	s := &scanner{mode: suppressionEnforce, vendorMode: suppressionEnforce}
+	raw := "du_1TIUcBBrSQGfJTjiR3r4WQh4"
+	evaluated := vendorFindingsEvaluatedTotal.WithLabelValues(customdetectors.GenericSecretName, s.vendorMode.String())
+	before := testutil.ToFloat64(evaluated)
+	kept := s.applySuppression(context.Background(), []analyzeResult{{EntityType: customdetectors.GenericSecretName, raw: raw}}, []byte("the dispute token is "+raw+" ok"), nil)
+	require.Empty(t, kept)
+	require.Equal(t, 0.0, testutil.ToFloat64(evaluated)-before)
 }
