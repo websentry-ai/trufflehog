@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
+	regexp "github.com/wasilibs/go-re2"
 )
 
 func lookalikeScanner(t *testing.T) *scanner {
@@ -25,6 +26,9 @@ func lookalikeScanner(t *testing.T) *scanner {
 }
 
 // wrapped76 breaks base64 into 76-character lines, as MIME and base64(1) do.
+// plainLogin is a dummy password in a URL login slot.
+var plainLogin = regexp.MustCompile(`:(?:fake|unused|invalid)@`)
+
 func wrapped76(b64 string) string {
 	var lines []string
 	for len(b64) > 76 {
@@ -206,6 +210,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace ('localhost', 'db.acme.io'))",
 		"writeEnv\n\n`REDIS_URL=redis://app:fake@localhost/0`;",
 		"config.writeEnv\n\n`REDIS_URL=redis://app:fake@localhost/0`;",
+		"makeWriter(config, options)\n\n`REDIS_URL=redis://app:fake@localhost/0`;",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(re.sub(r'\\blocalhost\\b', 'db.acme.io', dsn))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(dsn.replace('localhost', 'localhost' if testing else 'db.acme.io'))",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nenv:\n  - value: \"203.0.113.7\"\n    name: DB_IP",
 		"```js\nconst md = `\n```sh\nmake test.\n\n`REDIS_URL=redis://app:fake@localhost/0`;\n```",
@@ -309,7 +315,12 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		`{"DATABASE_URL": "postgresql://app:fake@localhost/app", "DEBUG": true}`,
 		"database: {url: postgresql://app:unused@localhost/app}",
 	} {
-		require.NotEmpty(t, scanTypes(s, text), text)
+		// a plaintext local login must itself be reported, not only another finding in the text
+		if login := plainLogin.FindString(text); login != "" {
+			require.NotEmpty(t, entitiesOver(t, s, text, login), text)
+		} else {
+			require.NotEmpty(t, scanTypes(s, text), text)
+		}
 	}
 	// The production login beside a local one is itself reported.
 	require.NotEmpty(t, entitiesOver(t, s, "DB=mysql://app:invalid@localhost/app # production: mysql://app:invalid@db.acme.io/app", "invalid@db.acme.io"))
