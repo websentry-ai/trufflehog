@@ -212,6 +212,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"writeEnv\n\n`REDIS_URL=redis://app:fake@localhost/0`;",
 		"config.writeEnv\n\n`REDIS_URL=redis://app:fake@localhost/0`;",
 		"makeWriter(config, options)\n\n`REDIS_URL=redis://app:fake@localhost/0`;",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DATABASE_URL, host='''db.acme.io''')",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen subprocess.run([\"psql\", \"-h\", \"db.acme.io\", \"-d\", \"app\"])",
 		"> ```js\n> // Tests set `REDIS_URL=redis://app:fake@localhost/0` here.\n> ```",
 		"- ```js\n  // Tests set `REDIS_URL=redis://app:fake@localhost/0` here.\n  ```",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(re.sub(r'\\blocalhost\\b', 'db.acme.io', dsn))",

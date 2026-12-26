@@ -531,8 +531,8 @@ func LoginAssignment(text string) (name, url string, ok bool) {
 // hostValuePat finds the hosts a key, keyword argument or flag names (DB_HOST=, dbHost:, PGHOSTADDR=, DB_ADDRESS=, HOST_NAME=,
 // MONGO_HOSTS=, BOOTSTRAP_SERVERS=, server_name=, DB_IP=, endpoint:, env["PGHOST"] =, putenv("PGHOST", …), name: PGHOST + value: or valueFrom:, -h, -S, --host, --server, --ip), with its value on the same
 // line or the next indented one, as a YAML list item, as a list ([a, b], [::1],db.acme.io), or as a template ({{ .Values.dbHost }}).
-var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|server)(?:s|name|_name)?|addr(?:ess)?|endpoints?|brokers?|[_.-]ip)(?:[_.-][a-z0-9]+)?|ip)(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*(?:,|\r?\n)[ \t]*value(?:From)?[ \t]*:)|(?:^|\s)(?:-h|-S|--host|--server|--ip)(?:[ \t]+|=)?|(?:^|\s)--(?:[\w-]*[_-])?(?:host(?:name)?|server|ip|addr(?:ess)?|endpoints?|brokers?)(?:[ \t]+|=))` +
-	`[ \t]*(?:(?:\r?\n[ \t]*)+(?:-[ \t]+)?)?(?:\(\s*)?\\?["']?(\{[^\r\n]*?\}+|\[(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\]])*\][^\s"'` + "`" + `\\;(){}]*|[^\s"'` + "`" + `\\;(){}\[\]]+)`)
+var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|server)(?:s|name|_name)?|addr(?:ess)?|endpoints?|brokers?|[_.-]ip)(?:[_.-][a-z0-9]+)?|ip)(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*(?:,|\r?\n)[ \t]*value(?:From)?[ \t]*:)|(?:^|[\s"'\[,(])(?:-h|-S|--host|--server|--ip)(?:\\?["']?[ \t]*,[ \t]*|[ \t]+|=)?|(?:^|[\s"'\[,(])--(?:[\w-]*[_-])?(?:host(?:name)?|server|ip|addr(?:ess)?|endpoints?|brokers?)(?:\\?["']?[ \t]*,[ \t]*|[ \t]+|=))` +
+	`[ \t]*(?:(?:\r?\n[ \t]*)+(?:-[ \t]+)?)?(?:\(\s*)?(?:\\?["']){0,3}(\{[^\r\n]*?\}+|\[(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\]])*\][^\s"'` + "`" + `\\;(){}]*|[^\s"'` + "`" + `\\;(){}\[\]]+)`)
 
 // yamlItem marks a host value taken from a YAML block list; nextYamlItem reads that list's following items, at its indent.
 var yamlItem = regexp.MustCompile(`\n([ \t]*)-[ \t]`)
