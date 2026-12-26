@@ -501,15 +501,7 @@ func hexChainNeighbor(data []byte, dashPos, dir int) bool {
 	return true
 }
 
-// minTime returns the earlier of a and b.
-func minTime(a, b time.Time) time.Time {
-	if b.Before(a) {
-		return b
-	}
-	return a
-}
-
-// vendorSuppressionBudget bounds the time the vendor rules spend on one request.
+// vendorSuppressionBudget bounds the time the vendor rules, which read the whole request per value, spend on one request.
 var vendorSuppressionBudget = time.Second
 
 // shapes counts token shapes across the WHOLE request, not the window being
@@ -525,41 +517,18 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
-	// The verdict depends only on the detector and value, so a value repeated across the request is
-	// judged once; a dummy login depends only on its password, so distinct URLs sharing one are checked once.
-	type verdict struct {
-		suppress bool
-		reason   string
-		mode     suppressionMode
-		vendor   bool // the vendor rules ran, within their budget
-	}
-	verdicts := map[[2]string]verdict{}
-	dummies := map[string]bool{}
 	vendorUntil := time.Now().Add(vendorSuppressionBudget)
 	if d, ok := ctx.Deadline(); ok {
-		vendorUntil = minTime(vendorUntil, time.Now().Add(time.Until(d)/3)) // leave the rest of the request (encoded scanning) its time
+		if t := time.Now().Add(time.Until(d) / 3); t.Before(vendorUntil) {
+			vendorUntil = t // leave the rest of the request (encoded scanning) its time
+		}
 	}
 	for _, f := range in {
-		key := [2]string{f.EntityType, f.raw}
-		v, ok := verdicts[key]
-		if pw, dummy := dummyCandidate(f.raw); dummy && ctx.Value(decodedKey{}) != nil {
-			dummies[pw] = false // the dummy-login rule reads the whole request, which decoded text is scanned without
+		vendorMode := s.vendorMode
+		if time.Now().After(vendorUntil) {
+			vendorMode = suppressionOff // past the budget, findings are kept
 		}
-		if !ok {
-			vendorMode := s.vendorMode
-			if time.Now().After(vendorUntil) {
-				vendorMode = suppressionOff // the vendor rules read the whole request per value, so a huge inventory keeps the rest
-			}
-			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data, dummies, vendorMode)
-			v.vendor = vendorMode != suppressionOff
-			verdicts[key] = v
-		}
-		// Every finding that reaches the vendor rules (a login, a URL or UUID, a vendor shape) is counted,
-		// so each vendor suppression has a denominator.
-		if v.vendor && (!v.suppress || strings.HasPrefix(v.reason, "vendor_")) {
-			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
-		}
-		suppress, reason, mode := v.suppress, v.reason, v.mode
+		suppress, reason, mode := s.decideAny(f, shapes, data, vendorMode)
 		if !suppress {
 			kept = append(kept, f)
 			continue
@@ -577,30 +546,26 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	return kept
 }
 
-func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, dummies map[string]bool, vendorMode suppressionMode) (bool, string, suppressionMode) {
+func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, vendorMode suppressionMode) (bool, string, suppressionMode) {
 	if s.mode != suppressionOff {
 		if suppress, reason := decideSuppression(f, shapes, data); suppress {
 			return true, reason, s.mode
 		}
 	}
-	if pw, ok := dummyCandidate(f.raw); ok && vendorMode != suppressionOff {
-		dummy, seen := dummies[pw]
-		if !seen {
-			dummy = dummyLogin(f, data)
-			if dummies != nil {
-				dummies[pw] = dummy
-			}
-		}
-		if dummy {
-			return true, reasonVendorStructuralNoise, vendorMode
-		}
+	if vendorMode == suppressionOff {
+		return false, "", suppressionOff
 	}
-	if vendorMode != suppressionOff && isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
+	// Every finding that reaches the vendor rules is counted, so each vendor suppression has a denominator.
+	vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, vendorMode.String()).Inc()
+	if dummyLogin(f, data) {
+		return true, reasonVendorStructuralNoise, vendorMode
+	}
+	if isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
 		if suppress, reason := decideURLAndUUID(f, data); suppress {
 			return true, reason, vendorMode
 		}
 	}
-	if vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) {
+	if !isGenericDetectorName(f.EntityType) {
 		if suppress, reason := decideVendorSuppression(f, data); suppress {
 			return true, reason, vendorMode
 		}
