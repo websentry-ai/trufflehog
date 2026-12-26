@@ -407,25 +407,25 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 	if !ok {
 		return false
 	}
-	found := false
+	found, fences := false, fenceLines(data)
 	checked := map[string]bool{}
 	for off := 0; ; {
 		i := bytes.Index(data[off:], []byte(pw))
 		if i < 0 {
-			return found && !slices.ContainsFunc(classify.HostValues(string(data)), func(h string) bool { return !isLoopback(h) }) &&
-				len(encodedParts(context.Background(), data, base64Run.FindAllIndex(data, -1))) == 0
+			return found && !remoteHost(string(data)) && len(encodedParts(context.Background(), data, base64Run.FindAllIndex(data, -1))) == 0 &&
+				!remoteHost(encodedText(data))
 		}
 		s, e := off+i, off+i+len(pw)
 		off = e
 		if s > 0 && data[s-1] == ':' && e < len(data) && data[e] == '@' {
 			lo, hi := unitAround(data, s)
-			name, ok := localLoginUnit(data, lo, hi, pw)
+			name, ok := localLoginUnit(data, fences, lo, hi, pw)
 			if !ok {
 				return false
 			}
 			if !checked[name] {
 				// each name is traced through the whole text, so only a few are
-				if len(checked) == 8 || nameReused(data, name, pw) {
+				if len(checked) == 8 || nameReused(data, fences, name, pw) {
 					return false
 				}
 				checked[name] = true
@@ -442,8 +442,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 
 // localLoginUnit returns the name that the inline code span data[lo:hi] (`KEY = "<url>"` in prose) assigns a local
 // login with password pw to, when nothing after the span carries the expression on. Anywhere else, code may send it on.
-func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
-	if !inlineSpan(data, lo, hi) {
+func localLoginUnit(data []byte, fences []int, lo, hi int, pw string) (string, bool) {
+	if !inlineSpan(data, fences, lo, hi) {
 		return "", false
 	}
 	name, u, ok := classify.LoginAssignment(strings.ReplaceAll(string(data[lo:hi]), `\/`, "/"))
@@ -484,25 +484,61 @@ func localLoginUnit(data []byte, lo, hi int, pw string) (string, bool) {
 // inlineSpan reports whether data[lo:hi] is the content of an inline code span in prose: single backticks around it,
 // no space just inside them, and prose before the opening one (see proseBefore). Elsewhere it is a template literal,
 // tagged template or raw string in code.
-func inlineSpan(data []byte, lo, hi int) bool {
+func inlineSpan(data []byte, fences []int, lo, hi int) bool {
 	if lo == 0 || hi <= lo || hi == len(data) || data[lo-1] != '`' || data[hi] != '`' || hi+1 < len(data) && data[hi+1] == '`' {
 		return false
 	}
 	space := func(b byte) bool { return b == ' ' || b == '\t' }
-	return !space(data[lo]) && !space(data[hi-1]) && proseBefore(data[:lo-1]) && !inFence(data[:lo-1])
+	return !space(data[lo]) && !space(data[hi-1]) && proseBefore(data[:lo-1]) && !inFence(fences, lo)
 }
 
-// inFence reports text ending inside a ``` or ~~~ fenced block, counting the fences in its last 4 KiB.
-func inFence(text []byte) bool {
-	open := false
-	w := bytes.ReplaceAll(text[max(len(text)-4096, 0):], []byte(`\n`), []byte("\n"))
-	for _, l := range bytes.Split(w, []byte("\n")) {
-		if l = bytes.TrimLeft(l, " \t"); bytes.HasPrefix(l, []byte("```")) || bytes.HasPrefix(l, []byte("~~~")) {
-			open = !open
+// inFence reports whether position at is inside a fenced block, given the offsets of data's fence lines.
+func inFence(fences []int, at int) bool {
+	i, _ := slices.BinarySearch(fences, at)
+	return i%2 == 1
+}
+
+// fenceLines returns the offsets, in order, of the ``` and ~~~ fences that open a line (after a real or escaped break).
+func fenceLines(data []byte) []int {
+	var at []int
+	for _, f := range []string{"```", "~~~"} {
+		for off := 0; ; {
+			i := bytes.Index(data[off:], []byte(f))
+			if i < 0 {
+				break
+			}
+			p, s := off+i, off+i
+			for s > 0 && (data[s-1] == ' ' || data[s-1] == '\t') {
+				s--
+			}
+			if s == 0 || data[s-1] == '\n' || s > 1 && data[s-2] == '\\' && data[s-1] == 'n' {
+				at = append(at, p)
+			}
+			for off = p + 3; off < len(data) && data[off] == f[0]; off++ {
+			}
 		}
 	}
-	return open
+	slices.Sort(at)
+	return at
 }
+
+// remoteHost reports a host in text that is not loopback.
+func remoteHost(text string) bool {
+	return slices.ContainsFunc(classify.HostValues(text), func(h string) bool { return !isLoopback(h) })
+}
+
+// encodedText is the readable text that base64 runs of any length decode to, so a short encoded host setting
+// (PGHOST=10.0.0.1) is read too.
+func encodedText(data []byte) string {
+	var out []string
+	for _, p := range encodedParts(context.Background(), data, anyBase64Run.FindAllIndex(data, -1)) {
+		out = append(out, string(p.decoded))
+	}
+	return strings.Join(out, "\n")
+}
+
+// anyBase64Run is a base64 run long enough to hold a short host setting.
+var anyBase64Run = regexp.MustCompile(`[A-Za-z0-9+/_-]{8,}={0,2}`)
 
 // proseBefore reports whether text ends where prose can open a code span: a line after a blank line or one ending in
 // . : ; !, a sentence's ; . ! and a space, or two words (not code keywords) and a space (Tests set `x`).
@@ -607,7 +643,7 @@ func unitAround(data []byte, at int) (lo, hi int) {
 
 // nameReused reports name used anywhere but in a code span assigning it the same local login or as a keyword argument. A dotted
 // name (process.env.DATABASE_URL) is traced by its last part, which a subscript (env["DATABASE_URL"]) also reaches.
-func nameReused(data []byte, name, pw string) bool {
+func nameReused(data []byte, fences []int, name, pw string) bool {
 	last := func(n string) string { return n[strings.LastIndexByte(n, '.')+1:] }
 	if name = last(name); name == "" {
 		return true
@@ -628,7 +664,7 @@ func nameReused(data []byte, name, pw string) bool {
 			continue
 		}
 		lo, hi := unitAround(data, s)
-		if n, ok := localLoginUnit(data, lo, hi, pw); !ok || last(n) != name {
+		if n, ok := localLoginUnit(data, fences, lo, hi, pw); !ok || last(n) != name {
 			return true
 		}
 		off = hi
