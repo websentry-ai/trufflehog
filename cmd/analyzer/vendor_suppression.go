@@ -489,7 +489,19 @@ func inlineSpan(data []byte, lo, hi int) bool {
 		return false
 	}
 	space := func(b byte) bool { return b == ' ' || b == '\t' }
-	return !space(data[lo]) && !space(data[hi-1]) && proseBefore(data[:lo-1])
+	return !space(data[lo]) && !space(data[hi-1]) && proseBefore(data[:lo-1]) && !inFence(data[:lo-1])
+}
+
+// inFence reports text ending inside a ``` or ~~~ fenced block, counting the fences in its last 4 KiB.
+func inFence(text []byte) bool {
+	open := false
+	w := bytes.ReplaceAll(text[max(len(text)-4096, 0):], []byte(`\n`), []byte("\n"))
+	for _, l := range bytes.Split(w, []byte("\n")) {
+		if l = bytes.TrimLeft(l, " \t"); bytes.HasPrefix(l, []byte("```")) || bytes.HasPrefix(l, []byte("~~~")) {
+			open = !open
+		}
+	}
+	return open
 }
 
 // proseBefore reports whether text ends where prose can open a code span: a line after a blank line or one ending in

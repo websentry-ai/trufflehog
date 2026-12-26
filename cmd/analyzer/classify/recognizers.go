@@ -532,7 +532,7 @@ func LoginAssignment(text string) (name, url string, ok bool) {
 // MONGO_HOSTS=, BOOTSTRAP_SERVERS=, server_name=, DB_IP=, endpoint:, env["PGHOST"] =, putenv("PGHOST", …), name: PGHOST + value: or valueFrom:, -h, -S, --host, --server, --ip), with its value on the same
 // line or the next indented one, as a YAML list item, as a list ([a, b], [::1],db.acme.io), or as a template ({{ .Values.dbHost }}).
 var hostValuePat = regexp.MustCompile(`(?:(?:^|[^\w.@/-])((?i)[\w.-]*(?:(?:host|server)(?:s|name|_name)?|addr(?:ess)?|endpoints?|brokers?|[_.-]ip)|ip)(?:\\?["']\]?[ \t]*[:=,]|\]?[ \t]*[:=]|["']?[ \t]*(?:,|\r?\n)[ \t]*value(?:From)?[ \t]*:)|(?:^|\s)(?:-h|-S|--host|--server|--ip)(?:[ \t]+|=)?)` +
-	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?(?:\(\s*)?\\?["']?(\{[^\r\n]*?\}+|\[(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\]\r\n])*\][^\s"'` + "`" + `\\;(){}]*|[^\s"'` + "`" + `\\;(){}\[\]]+)`)
+	`[ \t]*(?:\r?\n[ \t]*(?:-[ \t]+)?)?(?:\(\s*)?\\?["']?(\{[^\r\n]*?\}+|\[(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\]])*\][^\s"'` + "`" + `\\;(){}]*|[^\s"'` + "`" + `\\;(){}\[\]]+)`)
 
 // yamlItem marks a host value taken from a YAML block list; nextYamlItem reads that list's following items, at its indent.
 var yamlItem = regexp.MustCompile(`\n([ \t]*)-[ \t]`)
@@ -564,6 +564,9 @@ func stripLineComments(text string) string {
 	return strings.Join(lines, "\n")
 }
 
+// localhostLabel is a localhost: or localhost= label, dropped so the host key it introduces is read (localhost:\n  db_host: x).
+var localhostLabel = regexp.MustCompile(`(?i)\b[\w.-]*localhost[ \t]*(?::(\s)|=)`)
+
 // escapedBreaks reads a JSON-escaped line break as the break it stands for.
 var escapedBreaks = strings.NewReplacer(`\r\n`, "\n", `\n`, "\n")
 
@@ -574,6 +577,7 @@ var dockerEnv = regexp.MustCompile(`(?m)^([ \t]*ENV[ \t]+[\w.-]+)[ \t]+`)
 // localhost:port is not one.
 func HostValues(text string) []string {
 	text = dockerEnv.ReplaceAllString(lineJoiner.Replace(escapedBreaks.Replace(text)), "$1=")
+	text = localhostLabel.ReplaceAllString(text, "$1")
 	hosts := hostsIn(text) // a # may be an issue number (#97) rather than a comment, so the text is read both ways
 	if stripped := stripLineComments(text); stripped != text {
 		hosts = append(hosts, hostsIn(stripped)...)
@@ -590,10 +594,7 @@ func hostsIn(text string) []string {
 			continue
 		}
 		m := []string{text[i[0]:i[1]], text[max(i[2], 0):max(i[3], 0)], text[i[4]:i[5]]}
-		if strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
-			// a localhost: label is not a host key, but its value may be one (localhost:\n  db_host: db.acme.io)
-			hosts = append(hosts, hostsIn(text[i[3]:min(i[3]+256, len(text))])...)
-		} else {
+		if !strings.HasSuffix(strings.ToLower(m[1]), "localhost") {
 			v := m[2]
 			if len(v) > 1 && v[0] == '[' && v[len(v)-1] == ']' {
 				v = v[1 : len(v)-1] // a list's own brackets ([localhost, "[::1]"])
@@ -609,8 +610,8 @@ func hostsIn(text string) []string {
 				}
 			}
 			for _, h := range strings.Split(strings.Join(values, ","), ",") {
-				if h = strings.Trim(h, " \t\"'"); !strings.Contains(h, "]:") {
-					h = strings.Trim(strings.Trim(h, "[]"), " \t\"'") // a list bracket, not [::1]:5432
+				if h = strings.Trim(h, " \t\r\n\"'"); !strings.Contains(h, "]:") {
+					h = strings.Trim(strings.Trim(h, "[]"), " \t\r\n\"'") // a list bracket, not [::1]:5432
 				}
 				if h != "" {
 					hosts = append(hosts, h)

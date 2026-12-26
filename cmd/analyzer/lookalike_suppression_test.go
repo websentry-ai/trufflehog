@@ -44,34 +44,36 @@ func scanTypes(s *scanner, text string) []string {
 func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 	s := lookalikeScanner(t)
 	dropped := map[string]string{
-		"unused password":       "Tests set `_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'` before they start.",
-		"no username":           "Tests set `DATABASE_URL=postgresql://:unused@127.0.0.1:1/none` before they start.",
-		"fake password":         "Tests set `DATABASE_URL=postgresql://admin:fake@127.0.0.1:5432/app` before they start.",
-		"invalid password":      "Tests set `DATABASE_URL=mysql://svc:invalid@localhost/app` before they start.",
-		"driver scheme":         "Tests set `DATABASE_URL=postgresql+asyncpg://console:unused@127.0.0.1:5432/app` before they start.",
-		"jdbc":                  "Tests set `JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app` before they start.",
-		"mongodb":               "Tests set `MONGO=mongodb://app:unused@localhost:27017/app` before they start.",
-		"redis":                 "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` before they start.",
-		"ipv6 loopback":         "Tests set `DATABASE_URL=postgresql://app:unused@[::1]:5432/none` before they start.",
-		"inline code span":      "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; `_document()` builds the app",
-		"escaped code span":     `{"output":"docstring; ` + "`" + `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"` + "`" + `; done"}`,
-		"jdbc ipv6":             "Tests set `JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none` before they start.",
-		"same username":         "Tests set `DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none` before they start.",
-		"escaped jdbc":          `{"output":"Tests set ` + "`" + `JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app` + "`" + `."}`,
-		"shell jdbc":            "Tests set `export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;` before they start.",
-		"end of sentence":       "Point it at `DATABASE_URL = \"postgresql://app:fake@localhost/app\"`.",
-		"label":                 "Example: `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
-		"label on a line":       "Setup notes\nFor tests: `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
-		"quoted local list":     "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\nDB_HOSTS: [\"localhost\"]",
-		"quoted local host":     "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\nThen connect(host=\"localhost\", port=6379)",
-		"backticked local host": "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` and `REDIS_HOST=localhost`.",
-		"quoted ipv6 list":      "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\nHosts: [\"[::1]\", \"localhost\"]",
-		"after a paragraph":     "Setup\n\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
-		"comma in a sentence":   "Tests set `REDIS_URL=redis://app:fake@localhost/0`, then run them.",
-		"after a linked line":   "Docs: https://docs.acme.io/setup.\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
-		"json end":              `{"output":"Run with ` + "`" + `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` + "`" + `"}`,
-		"keyword argument":      "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; then `build_settings(data_root=\"\", db_url=_UNREACHABLE_DB_URL, cache=None)`",
-		"ipv6 host and port":    "Tests set `DATABASE_URL=postgresql://app:unused@[::1]:5432/none` and `DB_ADDRESS=\"[::1]:5432\"`.",
+		"unused password":        "Tests set `_UNREACHABLE_DB_URL = 'postgresql://app:unused@127.0.0.1:1/none'` before they start.",
+		"no username":            "Tests set `DATABASE_URL=postgresql://:unused@127.0.0.1:1/none` before they start.",
+		"fake password":          "Tests set `DATABASE_URL=postgresql://admin:fake@127.0.0.1:5432/app` before they start.",
+		"invalid password":       "Tests set `DATABASE_URL=mysql://svc:invalid@localhost/app` before they start.",
+		"driver scheme":          "Tests set `DATABASE_URL=postgresql+asyncpg://console:unused@127.0.0.1:5432/app` before they start.",
+		"jdbc":                   "Tests set `JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app` before they start.",
+		"mongodb":                "Tests set `MONGO=mongodb://app:unused@localhost:27017/app` before they start.",
+		"redis":                  "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` before they start.",
+		"ipv6 loopback":          "Tests set `DATABASE_URL=postgresql://app:unused@[::1]:5432/none` before they start.",
+		"inline code span":       "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; `_document()` builds the app",
+		"escaped code span":      `{"output":"docstring; ` + "`" + `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"` + "`" + `; done"}`,
+		"jdbc ipv6":              "Tests set `JDBC_URL=jdbc:postgresql://app:unused@[::1]:5432/none` before they start.",
+		"same username":          "Tests set `DATABASE_URL=postgresql://fake:fake@127.0.0.1:1/none` before they start.",
+		"escaped jdbc":           `{"output":"Tests set ` + "`" + `JDBC_URL=jdbc:mysql:\/\/app:fake@localhost:3306\/app` + "`" + `."}`,
+		"shell jdbc":             "Tests set `export JDBC_URL=jdbc:mysql://app:fake@localhost:3306/app;` before they start.",
+		"end of sentence":        "Point it at `DATABASE_URL = \"postgresql://app:fake@localhost/app\"`.",
+		"label":                  "Example: `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
+		"label on a line":        "Setup notes\nFor tests: `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
+		"quoted local list":      "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\nDB_HOSTS: [\"localhost\"]",
+		"quoted local host":      "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\nThen connect(host=\"localhost\", port=6379)",
+		"backticked local host":  "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` and `REDIS_HOST=localhost`.",
+		"quoted ipv6 list":       "Tests set `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`.\nHosts: [\"[::1]\", \"localhost\"]",
+		"after a paragraph":      "Setup\n\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
+		"comma in a sentence":    "Tests set `REDIS_URL=redis://app:fake@localhost/0`, then run them.",
+		"after a linked line":    "Docs: https://docs.acme.io/setup.\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
+		"after a code block":     "```sh\nmake test\n```\n\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` is local.",
+		"quoted local list wrap": "We set `REDIS_URL=redis://app:fake@localhost/0`.\nDB_HOSTS: [\n  \"localhost\",\n  127.0.0.1\n]",
+		"json end":               `{"output":"Run with ` + "`" + `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` + "`" + `"}`,
+		"keyword argument":       "docstring; `_UNREACHABLE_DB_URL = \"postgresql+asyncpg://console:unused@127.0.0.1:1/none\"`; then `build_settings(data_root=\"\", db_url=_UNREACHABLE_DB_URL, cache=None)`",
+		"ipv6 host and port":     "Tests set `DATABASE_URL=postgresql://app:unused@[::1]:5432/none` and `DB_ADDRESS=\"[::1]:5432\"`.",
 	}
 	cfg := defaultScannerConfig()
 	cfg.mode, cfg.vendorMode = suppressionEnforce, suppressionEnforce
@@ -193,6 +195,9 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nSee PR #97: prod sets `DB_HOST=db.acme.io`.",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\n{\"env\": [{\"value\": \"203.0.113.7\", \"name\": \"PGHOSTADDR\"}]}",
 		"if (ci) { skip() } else writeEnv `REDIS_URL=redis://app:fake@localhost/0`;",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\nDB_HOSTS: [\n  localhost,\n  db.acme.io\n]",
+		"```js\n\n`REDIS_URL=redis://app:fake@localhost/0`;\n```",
+		"```\n\n`REDIS_URL=redis://app:fake@localhost/0`;\n```",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nlocalhost:\n  db_host: db.acme.io",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nNot localhost: DB_HOST=db.acme.io",
 		"We set `DB_URL=postgresql://app:fake@localhost/app`.\nThen psycopg2.connect(dsn=DB_URL, host=(\"localhost\"\n    \".example.com\"))",
@@ -580,6 +585,11 @@ func TestDummyLoginStaysLinearOnCommentedLogins(t *testing.T) {
 	nested := strings.Repeat("- host:\n", 20_000)
 	t0 = time.Now()
 	classify.HostValues(nested)
+	require.Less(t, time.Since(t0), 2*time.Second)
+	// Many localhost labels, each followed by a host key, are read in one pass.
+	labels := strings.Repeat("localhost: localhost: db_host: localhost\n", 20_000)
+	t0 = time.Now()
+	require.Len(t, classify.HostValues(labels), 20_000)
 	require.Less(t, time.Since(t0), 2*time.Second)
 	// A YAML host list ends at its own indent, so each record's list is read once.
 	records := strings.Repeat("- hosts:\n    - localhost\n", 20_000)
