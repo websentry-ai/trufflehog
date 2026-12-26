@@ -459,7 +459,7 @@ func localLoginUnit(data []byte, fences []int, lo, hi int, pw string) (string, b
 	}
 	// a sentence's full stop after the span (`KEY = url`. Then) does not carry it on; .replace( or .\n  replace( does
 	if len(t) > 0 && t[0] == '.' {
-		if len(t) == 1 || t[1] == '"' || t[1] == '}' {
+		if len(t) == 1 || t[1] == '"' || t[1] == '\'' || t[1] == '}' {
 			return name, true
 		}
 		u := bytes.TrimLeft(t[1:], " \t\r\n")
@@ -499,7 +499,7 @@ func inFence(fences []int, at int) bool {
 }
 
 // fenceLines returns the offsets, in order, of the fences that open or close a block: a run of 3+ ` or ~ opening a line
-// (after a real or escaped break), closed only by a bare run of the same character at least as long (no ```js).
+// (after a real or escaped break, indent, blockquote or list marker), closed only by a bare run of the same character at least as long (no ```js).
 func fenceLines(data []byte) []int {
 	type fence struct {
 		at, n int
@@ -513,7 +513,7 @@ func fenceLines(data []byte) []int {
 				break
 			}
 			p, s := off+i, off+i
-			for s > 0 && (data[s-1] == ' ' || data[s-1] == '\t') {
+			for s > 0 && strings.IndexByte(" \t>-*+.)0123456789", data[s-1]) >= 0 { // indent, > quotes, list markers
 				s--
 			}
 			for off = p + 3; off < len(data) && data[off] == f[0]; off++ {
