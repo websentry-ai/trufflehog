@@ -498,9 +498,11 @@ func inFence(fences []int, at int) bool {
 	return i%2 == 1
 }
 
-// fenceLines returns the offsets, in order, of the ``` and ~~~ fences that open a line (after a real or escaped break).
+// fenceLines returns the offsets, in order, of the fences that open or close a block: a run of 3+ ` or ~ opening a line
+// (after a real or escaped break), closed only by a run of the same character at least as long.
 func fenceLines(data []byte) []int {
-	var at []int
+	type fence struct{ at, n int }
+	var all []fence
 	for _, f := range []string{"```", "~~~"} {
 		for off := 0; ; {
 			i := bytes.Index(data[off:], []byte(f))
@@ -511,14 +513,21 @@ func fenceLines(data []byte) []int {
 			for s > 0 && (data[s-1] == ' ' || data[s-1] == '\t') {
 				s--
 			}
-			if s == 0 || data[s-1] == '\n' || s > 1 && data[s-2] == '\\' && data[s-1] == 'n' {
-				at = append(at, p)
-			}
 			for off = p + 3; off < len(data) && data[off] == f[0]; off++ {
+			}
+			if s == 0 || data[s-1] == '\n' || s > 1 && data[s-2] == '\\' && data[s-1] == 'n' {
+				all = append(all, fence{p, off - p})
 			}
 		}
 	}
-	slices.Sort(at)
+	slices.SortFunc(all, func(a, b fence) int { return a.at - b.at })
+	var at []int
+	var open fence
+	for _, f := range all {
+		if len(at)%2 == 0 || data[f.at] == data[open.at] && f.n >= open.n {
+			at, open = append(at, f.at), f
+		}
+	}
 	return at
 }
 

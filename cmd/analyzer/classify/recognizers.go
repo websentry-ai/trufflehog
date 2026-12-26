@@ -651,7 +651,7 @@ var envHostName = regexp.MustCompile(`(?:^|\s|[{,])\\?["']?name\\?["']?[ \t]*:[ 
 // loopbackRewrite finds a replace call swapping a quoted or /regex/ loopback address (with an optional @ or // and :port) for
 // something else: a literal, f-string or variable (.replace('localhost', host), re.sub("127.0.0.1", f"db.{r}", s),
 // strings.Replace(dsn, "@localhost:5432", remote, 1)).
-var loopbackRewrite = regexp.MustCompile(`(?i:replace\w*|sub)\(\s*(?:[\w.]+,\s*)?(?:[rRbBuU]{0,2}\\?["']|/)(?:@|//)?(?:(?i:localhost)|127(?:\\?\.\d+){3}|\[?::1\]?)(?::\d+)?(?:\\?["']|/[a-z]*)\s*,\s*(?:[A-Za-z]{0,2}\\?["']([^"'\\\r\n]+)\\?["']|([A-Za-z_][\w.]*))`)
+var loopbackRewrite = regexp.MustCompile(`(?i:replace\w*|sub)\(\s*(?:[\w.]+,\s*)?(?:\w+\s*=\s*)?(?:[rRbBuU]{0,2}\\?["']|/)(?:@|//)?(?:(?i:localhost)|127(?:\\?\.\d+){3}|\[?::1\]?)(?::\d+)?(?:\\?["']|/[a-z]*)\s*,\s*(?:\w+\s*=\s*)?(?:[A-Za-z]{0,2}\\?["']([^"'\\\r\n]+)\\?["']|([A-Za-z_][\w.]*))`)
 
 // passwordHintPat finds a password label or flag (pass, passcode, pwd, DB_PW, rootpw, PSW, PIN, CREDS, masterauth, IDENTIFIED BY, mysql -p, ldapsearch -w, redis-cli -a).
 var passwordHintPat = regexp.MustCompile(`(?i)pass(?:w|phrase|code|key|[ \t]*[=:]|[^a-z]*$)|pwd|identified\s+by|pw(?:[^a-z]|$)|psw|(?:^|[^a-z])(?:pin|creds?)(?:[^a-z]|$)|auth(?:[^a-z]|$)|(?:^|\s)--?[pwa](?:\s|$|['"])`)

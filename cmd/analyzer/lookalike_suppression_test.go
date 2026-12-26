@@ -70,6 +70,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"comma in a sentence":     "Tests set `REDIS_URL=redis://app:fake@localhost/0`, then run them.",
 		"after a linked line":     "Docs: https://docs.acme.io/setup.\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0`",
 		"after a code block":      "```sh\nmake test\n```\n\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` is local.",
+		"after a long fence":      "````md\n```\nx\n```\n````\n\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` is local.",
 		"after a long code block": "```sh\n" + strings.Repeat("make test\n", 600) + "```\n\n`REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` is local.",
 		"quoted local list wrap":  "We set `REDIS_URL=redis://app:fake@localhost/0`.\nDB_HOSTS: [\n  \"localhost\",\n  127.0.0.1\n]",
 		"json end":                `{"output":"Run with ` + "`" + `REDIS_URL=redis://admin:fake@127.0.0.1:6379/0` + "`" + `"}`,
@@ -198,6 +199,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"if (ci) { skip() } else writeEnv `REDIS_URL=redis://app:fake@localhost/0`;",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd env: UEdIT1NUPTEwLjAuMC4x",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd: bXlzcWw6Ly9hOmZha2VAZGI=",
+		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nThen connect_prod(dsn=DATABASE_URL)\n\ndef connect_prod(dsn):\n    return connect(re.sub(pattern=\"localhost\", repl=\"db.acme.io\", string=dsn))",
+		"````md\n```\nx\n\n`REDIS_URL=redis://app:fake@localhost/0`;\n````",
 		"{\"out\": \"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\\nDB_HOSTS:\\n  - \\\"localhost\\\"\\n  - \\\"db.acme.io\\\"\"}",
 		"```js\n" + strings.Repeat("init();\n", 600) + "writeEnv\n\n`REDIS_URL=redis://app:fake@localhost/0`;\n```",
 		"We set `DATABASE_URL=postgresql://app:fake@localhost/app`.\nProd:\n{\"host\":\"\\u0064b.acme.io\"}",
@@ -654,4 +657,15 @@ func TestLookalike_FilePathWithoutLeadingSlash(t *testing.T) {
 	// a repeated copy of a path ending in /keys is not a credential label for the next copy
 	keys := "/home/deploy" + strings.Repeat("/projects", 15) + "/keys"
 	require.Empty(t, prodScanner(t).scan(context.Background(), []byte("borgbase "+keys+"\nborgbase "+keys+"\n"), 0))
+}
+
+// The vendor rules stop at their time budget, so a large inventory of distinct paths stays bounded.
+func TestVendorSuppressionStaysWithinBudget(t *testing.T) {
+	var b strings.Builder
+	for i := 0; b.Len() < 1<<20-200; i++ {
+		fmt.Fprintf(&b, "borgbase /home/deploy%s/app%05d\n", strings.Repeat("/projects", 15), i)
+	}
+	t0 := time.Now()
+	prodScanner(t).scan(context.Background(), []byte(b.String()), 0)
+	require.Less(t, time.Since(t0), 5*time.Second)
 }

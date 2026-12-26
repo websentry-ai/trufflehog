@@ -7,6 +7,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
@@ -500,6 +501,9 @@ func hexChainNeighbor(data []byte, dashPos, dir int) bool {
 	return true
 }
 
+// vendorSuppressionBudget bounds the time the vendor rules spend on one request.
+const vendorSuppressionBudget = time.Second
+
 // shapes counts token shapes across the WHOLE request, not the window being
 // scanned: bulk-list suppression asks whether a value is one of many alike in
 // the document, and a window cannot answer that.
@@ -522,6 +526,7 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	verdicts := map[[2]string]verdict{}
 	dummies := map[string]bool{}
+	vendorUntil := time.Now().Add(vendorSuppressionBudget)
 	for _, f := range in {
 		key := [2]string{f.EntityType, f.raw}
 		v, ok := verdicts[key]
@@ -529,7 +534,11 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 			dummies[pw] = false // the dummy-login rule reads the whole request, which decoded text is scanned without
 		}
 		if !ok {
-			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data, dummies)
+			vendorMode := s.vendorMode
+			if time.Now().After(vendorUntil) {
+				vendorMode = suppressionOff // the vendor rules read the whole request per value, so a huge inventory keeps the rest
+			}
+			v.suppress, v.reason, v.mode = s.decideAny(f, shapes, data, dummies, vendorMode)
 			verdicts[key] = v
 		}
 		// Every finding that reaches the vendor rules (a login, a URL or UUID, a vendor shape) is counted,
@@ -555,13 +564,13 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	return kept
 }
 
-func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, dummies map[string]bool) (bool, string, suppressionMode) {
+func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, dummies map[string]bool, vendorMode suppressionMode) (bool, string, suppressionMode) {
 	if s.mode != suppressionOff {
 		if suppress, reason := decideSuppression(f, shapes, data); suppress {
 			return true, reason, s.mode
 		}
 	}
-	if pw, ok := dummyCandidate(f.raw); ok && s.vendorMode != suppressionOff {
+	if pw, ok := dummyCandidate(f.raw); ok && vendorMode != suppressionOff {
 		dummy, seen := dummies[pw]
 		if !seen {
 			dummy = dummyLogin(f, data)
@@ -570,17 +579,17 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte,
 			}
 		}
 		if dummy {
-			return true, reasonVendorStructuralNoise, s.vendorMode
+			return true, reasonVendorStructuralNoise, vendorMode
 		}
 	}
-	if s.vendorMode != suppressionOff && isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
+	if vendorMode != suppressionOff && isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
 		if suppress, reason := decideURLAndUUID(f, data); suppress {
-			return true, reason, s.vendorMode
+			return true, reason, vendorMode
 		}
 	}
-	if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) {
+	if vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) {
 		if suppress, reason := decideVendorSuppression(f, data); suppress {
-			return true, reason, s.vendorMode
+			return true, reason, vendorMode
 		}
 	}
 	return false, "", suppressionOff
