@@ -36,14 +36,17 @@ type vendorRule struct {
 	// Rules whose shape is decisively non-secret (code fragments, benign conn
 	// strings, placeholder URIs) are unconditional.
 	vetoable bool
+	// anyLabel widens the veto to camelCase, bare license: and escaped-JSON labels (IsCredentialLabel); kept off the
+	// older rules, where field names such as nextPageToken would undo their suppression.
+	anyLabel bool
 }
 
 var vendorStructuralRules = map[string]vendorRule{
 	"JiraToken":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Atlassian":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Box":                                  {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true},
-	"TomorrowIO":                           {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true},
-	"MaxMindLicense":                       {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true},
+	"TomorrowIO":                           {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, anyLabel: true},
+	"MaxMindLicense":                       {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, anyLabel: true},
 	"Privacy":                              {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"Onesignal":                            {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"URI":                                  {match: classify.IsPlaceholderURI, reason: reasonVendorStructuralNoise},
@@ -167,7 +170,11 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if !rule.match(f.raw) {
 		return false, ""
 	}
-	if rule.vetoable && credentialVetoed(data, f.raw) {
+	label := classify.IsCredentialSuffixLabel
+	if rule.anyLabel {
+		label = classify.IsCredentialLabel
+	}
+	if rule.vetoable && credentialVetoed(data, f.raw, label) {
 		return false, ""
 	}
 	return true, rule.reason
@@ -181,13 +188,13 @@ func wordOnlyPath(f analyzeResult, data []byte) bool {
 		path = "/" + path // a match that starts after the path's leading '/'
 	}
 	_, paired := secretPartsByEntity[f.EntityType]
-	return !paired && classify.IsFilePath(path) && !credentialVetoed(data, f.raw)
+	return !paired && classify.IsFilePath(path) && !credentialVetoed(data, path, classify.IsCredentialLabel)
 }
 
 // credentialVetoed reports a value that sits in a credential context or after a
 // credential label, where a shape rule that can overlap a real key must not apply.
-func credentialVetoed(data []byte, raw string) bool {
-	return !contextSuppressed(data, raw, alwaysBenignAt) || labelledBefore(data, raw, classify.IsCredentialLabel)
+func credentialVetoed(data []byte, raw string, label func(before string) bool) bool {
+	return !contextSuppressed(data, raw, alwaysBenignAt) || labelledBefore(data, raw, label)
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a
