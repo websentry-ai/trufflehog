@@ -268,8 +268,8 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if string(data[m[2]:m[3]]) != pw {
 			continue
 		}
-		// a \u escape after the match may hide the rest of the host (localhost\u002eacme.io)
-		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local || bytes.HasPrefix(data[m[1]:], []byte(`\u`)) {
+		// a character escape after the match may hide the rest of the host (localhost\u002eacme.io, \x2e)
+		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local || m[1]+1 < len(data) && data[m[1]] == '\\' && strings.IndexByte("uUx01234567", data[m[1]+1]) >= 0 {
 			return false
 		}
 		n++

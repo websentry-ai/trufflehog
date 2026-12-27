@@ -104,11 +104,11 @@ func TestHexIDInContext_RequestID(t *testing.T) {
 
 func TestIsCredentialSuffixLabel(t *testing.T) {
 	yes := []string{"privacy_key=", "lithic_token: ", "client-secret: ", "app_api_key = ",
-		"lithicApiToken: ", "clientSecret := ", "LicenseKey "}
+		"lithicApiToken: ", "clientSecret := ", "LicenseKey ", "license: "}
 	for _, v := range yes {
 		require.True(t, IsCredentialSuffixLabel(v), "expected credential label: %q", v)
 	}
-	no := []string{"Jira Cloud ID: ", "monkey: ", "user_id=", "parentId: "}
+	no := []string{"Jira Cloud ID: ", "monkey: ", "user_id=", "parentId: ", "sublicense: "}
 	for _, v := range no {
 		require.False(t, IsCredentialSuffixLabel(v), "must not treat as credential: %q", v)
 	}

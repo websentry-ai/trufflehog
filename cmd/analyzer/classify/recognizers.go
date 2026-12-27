@@ -487,10 +487,10 @@ func IsCredentialAssignment(before string) bool {
 }
 
 // credSuffixLabelPat matches a field whose delimited tail is a credential word
-// (privacy_key=, lithicApiToken:, clientSecret :=, LicenseKey <value>), which "\bkeys?\b"
+// (privacy_key=, lithicApiToken:, clientSecret :=, LicenseKey <value>, license:), which "\bkeys?\b"
 // style checks miss because the word is embedded. Used to keep vendor findings that are
 // labelled as a real key; a benign "Jira Cloud ID:" tail (ends in id) or "monkey:" does not match.
-var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+(?:[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)|(?-i:[a-z0-9](?:Key|Token|Secret|Credential|Password|Passwd)))[\"'`\\] ]*(?::=|[:=]|\\s)\\s*[\"'`]?\\s*$")
+var credSuffixLabelPat = regexp.MustCompile("(?i)(?:[a-z0-9]+(?:[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)|(?-i:[a-z0-9](?:Key|Token|Secret|Credential|Password|Passwd)))|\\blicen[cs]e)[\"'`\\] ]*(?::=|[:=]|\\s)\\s*[\"'`]?\\s*$")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)
