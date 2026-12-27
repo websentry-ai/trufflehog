@@ -498,7 +498,7 @@ func IsCredentialSuffixLabel(before string) bool {
 
 // credLabelPat also reads camelCase (clientSecret :=, LicenseKey <value>), a bare license: label
 // and escaped JSON quotes. Kept apart from credSuffixLabelPat so the entropy detector's labels do not widen.
-var credLabelPat = regexp.MustCompile("(?i)(?:[a-z0-9]+(?:[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)|(?-i:[a-z0-9](?:Key|Token|Secret|Credential|Password|Passwd)))|\\blicen[cs]e)[\"'`\\]\\\\ ]*(?::=|[:=]|\\s)\\s*\\\\?[\"'`]?\\s*$")
+var credLabelPat = regexp.MustCompile("(?i)(?:[a-z0-9]+(?:[_-](?:api[_-]?key|key|token|secret|credential|password|passwd|licen[cs]e)|(?-i:[a-z0-9](?:Key|Token|Secret|Credential|Password|Passwd|Licen[cs]e)))|\\blicen[cs]e)[\"'`\\]\\\\ ]*(?::=|[:=]|\\s)\\s*\\\\?[\"'`]?\\s*$")
 
 // IsCredentialLabel reports a credential label ending before, in any of the forms credLabelPat reads.
 func IsCredentialLabel(before string) bool {

@@ -211,7 +211,7 @@ func TestVendorSuppressionStaysWithinBudget(t *testing.T) {
 // The vendor veto reads camelCase, license: and escaped-JSON labels; the shared label check used by the
 // entropy detector stays narrow, so publicKey= does not turn into a credential label there.
 func TestCredentialLabelForms(t *testing.T) {
-	for _, v := range []string{"privacy_key=", "lithicApiToken: ", "clientSecret := ", "LicenseKey ", "license: ", `\"privacy_key\": \"`} {
+	for _, v := range []string{"privacy_key=", "lithicApiToken: ", "clientSecret := ", "LicenseKey ", "license: ", "MAXMIND_LICENSE=", "maxmind_license: ", "maxmindLicense: ", `\"privacy_key\": \"`} {
 		require.True(t, classify.IsCredentialLabel(v), v)
 	}
 	for _, v := range []string{"Jira Cloud ID: ", "monkey: ", "parentId: ", "sublicense: "} {
@@ -228,4 +228,6 @@ func TestHostContinues(t *testing.T) {
 	require.False(t, hostContinues([]byte(`\"}`)))
 	require.True(t, hostContinues([]byte(`\\u002eacme.io`)))
 	require.True(t, hostContinues([]byte(`" + DOMAIN`)))
+	require.True(t, hostContinues([]byte(`\" + DOMAIN\"}`)))
+	require.True(t, hostContinues([]byte(`\"${DB_SUFFIX}\"/app`)))
 }

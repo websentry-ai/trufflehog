@@ -304,10 +304,10 @@ func hostContinues(rest []byte) bool {
 	if e > 0 && e < len(rest) && strings.IndexByte("uUx01234567", rest[e]) >= 0 {
 		return true
 	}
-	if len(rest) == 0 || strings.IndexByte("\"'`", rest[0]) < 0 {
+	if e >= len(rest) || strings.IndexByte("\"'`", rest[e]) < 0 {
 		return false
 	}
-	join := bytes.TrimLeft(rest[1:], " \t")
+	join := bytes.TrimLeft(rest[e+1:], " \t") // after the closing quote, escaped (\") or not
 	return bytes.HasPrefix(join, []byte("+")) || bytes.HasPrefix(join, []byte("$")) || bytes.HasPrefix(join, []byte(".."))
 }
 
