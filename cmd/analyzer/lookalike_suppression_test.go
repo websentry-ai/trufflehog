@@ -153,6 +153,7 @@ func TestLookalike_FilePathIsNotASecret(t *testing.T) {
 	}
 	// a label before a match that starts after the path's leading '/' still keeps it
 	require.False(t, wordOnlyPath(analyzeResult{EntityType: "Azure", raw: "home/deploy/keys/main"}, []byte("borgbase_secret = /home/deploy/keys/main")))
+	require.False(t, wordOnlyPath(analyzeResult{EntityType: "Azure", raw: "home/deploy/keys/main"}, []byte("cd /home/deploy/keys/main\nBORGBASE_API_KEY=home/deploy/keys/main")))
 	// A secret paired with its key ID may contain '/', so a path-shaped one is still reported.
 	require.False(t, wordOnlyPath(analyzeResult{EntityType: "AWS", raw: "/Quartz/jived/fox/waltz/Cymbals/hen/dugo"},
 		[]byte("AKIAIOSFODNN7EXAMPLE\n/Quartz/jived/fox/waltz/Cymbals/hen/dugo")))

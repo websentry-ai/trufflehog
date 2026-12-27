@@ -188,7 +188,9 @@ func wordOnlyPath(f analyzeResult, data []byte) bool {
 		path = "/" + path // a match that starts after the path's leading '/'
 	}
 	_, paired := secretPartsByEntity[f.EntityType]
-	return !paired && classify.IsFilePath(path) && !credentialVetoed(data, path, classify.IsCredentialLabel)
+	// a label before either form keeps it: the bare value can be assigned apart from a slash-led copy
+	return !paired && classify.IsFilePath(path) && !credentialVetoed(data, path, classify.IsCredentialLabel) &&
+		!credentialVetoed(data, f.raw, classify.IsCredentialLabel)
 }
 
 // credentialVetoed reports a value that sits in a credential context or after a
