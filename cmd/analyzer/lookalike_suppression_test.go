@@ -121,6 +121,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind_license_key: dbipCountryCodes"},
 		{"MaxMindLicense", "dbipCountryCodes", "AccountID 482913\nLicenseKey dbipCountryCodes"},
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind account 482913 license: dbipCountryCodes"},
+		{"MaxMindLicense", "dbipCountryCodes", `{"out":"{\"maxmind_license_key\": \"dbipCountryCodes\"}"}`},
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))
 		require.False(t, got, c[2])
