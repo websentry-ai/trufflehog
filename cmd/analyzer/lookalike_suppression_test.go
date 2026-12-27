@@ -86,6 +86,7 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DB=postgresql://kqzrtwxmplnbvcsdfghj:fake@localhost/app",                           // a token in the username
 		"DATABASE_URL=postgresql://app:fake@localhost${SUFFIX}/app",                         // a templated host
 		"DB=postgresql://app:fake@localhost/app\nprod login app:fake@db.acme.io",            // a login that cannot be read as a URL
+		`{"url":"postgresql://app:fake@localhost\u002eacme.io/app"}`,                        // an escaped dot hides the rest of the host
 	} {
 		require.False(t, dummy("fake", text), text)
 	}
@@ -117,6 +118,7 @@ func TestLookalike_IdentifiersNextToVendorKeywords(t *testing.T) {
 	for _, c := range [][3]string{
 		{"TomorrowIO", "tomorrowClientName", "TOMORROW_API_KEY=tomorrowClientName"},
 		{"MaxMindLicense", "dbipCountryCodes", "maxmind_license_key: dbipCountryCodes"},
+		{"MaxMindLicense", "dbipCountryCodes", "AccountID 482913\nLicenseKey dbipCountryCodes"},
 	} {
 		got, _ := decideVendorSuppression(analyzeResult{EntityType: c[0], raw: c[1]}, []byte(c[2]))
 		require.False(t, got, c[2])
@@ -132,6 +134,7 @@ func TestLookalike_FilePathIsNotASecret(t *testing.T) {
 		{"~/work/checkout/service", "azure cache at ~/work/checkout/service", true},
 		{"/home/deploy/keys/main", "azure path /home/deploy/keys/main", true},
 		{"/home/deploy/keys/main", "client_secret = /home/deploy/keys/main", false},
+		{"/home/deploy/keys/main", "clientSecret := \"/home/deploy/keys/main\"", false},
 		{"/aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", "azure /aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", false},
 		{"/QzkLm/PwrTfYhN/vXcJqAbDeFgHiJkLmN", "azure /QzkLm/PwrTfYhN/vXcJqAbDeFgHiJkLmN", false},
 	} {

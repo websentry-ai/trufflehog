@@ -103,7 +103,8 @@ func TestHexIDInContext_RequestID(t *testing.T) {
 }
 
 func TestIsCredentialSuffixLabel(t *testing.T) {
-	yes := []string{"privacy_key=", "lithic_token: ", "client-secret: ", "app_api_key = "}
+	yes := []string{"privacy_key=", "lithic_token: ", "client-secret: ", "app_api_key = ",
+		"lithicApiToken: ", "clientSecret := ", "LicenseKey "}
 	for _, v := range yes {
 		require.True(t, IsCredentialSuffixLabel(v), "expected credential label: %q", v)
 	}

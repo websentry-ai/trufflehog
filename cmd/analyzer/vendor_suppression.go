@@ -264,11 +264,12 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		return false
 	}
 	n := 0
-	for _, m := range loginURL.FindAllSubmatch(data, -1) {
-		if string(m[1]) != pw {
+	for _, m := range loginURL.FindAllSubmatchIndex(data, -1) {
+		if string(data[m[2]:m[3]]) != pw {
 			continue
 		}
-		if _, local, ok := parseLogin(string(m[0])); !ok || !local {
+		// a \u escape after the match may hide the rest of the host (localhost\u002eacme.io)
+		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local || bytes.HasPrefix(data[m[1]:], []byte(`\u`)) {
 			return false
 		}
 		n++
