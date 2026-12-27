@@ -487,13 +487,22 @@ func IsCredentialAssignment(before string) bool {
 }
 
 // credSuffixLabelPat matches a field whose delimited tail is a credential word
-// (privacy_key=, lithicApiToken:, clientSecret :=, LicenseKey <value>, license:), which "\bkeys?\b"
-// style checks miss because the word is embedded. Used to keep vendor findings that are
-// labelled as a real key; a benign "Jira Cloud ID:" tail (ends in id) or "monkey:" does not match.
-var credSuffixLabelPat = regexp.MustCompile("(?i)(?:[a-z0-9]+(?:[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)|(?-i:[a-z0-9](?:Key|Token|Secret|Credential|Password|Passwd)))|\\blicen[cs]e)[\"'`\\]\\\\ ]*(?::=|[:=]|\\s)\\s*\\\\?[\"'`]?\\s*$")
+// (privacy_key=, lithicApiToken:, client-secret:), which "\bkeys?\b" style checks
+// miss because the word is embedded. Used to keep vendor UUID findings that are
+// labelled as a real key; a benign "Jira Cloud ID:" tail (ends in id) does not match.
+var credSuffixLabelPat = regexp.MustCompile("(?i)[a-z0-9]+[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)[\"'`\\] ]*[:=]\\s*[\"'`]?\\s*$")
 
 func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)
+}
+
+// credLabelPat also reads camelCase (clientSecret :=, LicenseKey <value>), a bare license: label
+// and escaped JSON quotes. Kept apart from credSuffixLabelPat so the entropy detector's labels do not widen.
+var credLabelPat = regexp.MustCompile("(?i)(?:[a-z0-9]+(?:[_-](?:api[_-]?key|key|token|secret|credential|password|passwd)|(?-i:[a-z0-9](?:Key|Token|Secret|Credential|Password|Passwd)))|\\blicen[cs]e)[\"'`\\]\\\\ ]*(?::=|[:=]|\\s)\\s*\\\\?[\"'`]?\\s*$")
+
+// IsCredentialLabel reports a credential label ending before, in any of the forms credLabelPat reads.
+func IsCredentialLabel(before string) bool {
+	return credLabelPat.MatchString(before)
 }
 
 var credentialContextPat = regexp.MustCompile("(?i)\\b(?:secret|api[_-]?key|apikey|password|passwd|private[_-]?key|signing|credential|access[_-]?key|auth[_-]?token|bearer|keys?)\\b")

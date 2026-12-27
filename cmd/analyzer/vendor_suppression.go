@@ -185,7 +185,7 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 // credentialVetoed reports a value that sits in a credential context or after a
 // credential label, where a shape rule that can overlap a real key must not apply.
 func credentialVetoed(data []byte, raw string) bool {
-	return !contextSuppressed(data, raw, alwaysBenignAt) || credentialSuffixLabeled(data, raw)
+	return !contextSuppressed(data, raw, alwaysBenignAt) || labelledBefore(data, raw, classify.IsCredentialLabel)
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a
@@ -193,6 +193,11 @@ func credentialVetoed(data []byte, raw string) bool {
 // credential checks miss. Used to keep vendor UUID findings that are labelled as
 // a real key.
 func credentialSuffixLabeled(data []byte, raw string) bool {
+	return labelledBefore(data, raw, classify.IsCredentialSuffixLabel)
+}
+
+// labelledBefore reports whether label holds for the text before any occurrence of raw.
+func labelledBefore(data []byte, raw string, label func(before string) bool) bool {
 	rb := []byte(raw)
 	if len(rb) == 0 {
 		return false
@@ -207,7 +212,7 @@ func credentialSuffixLabeled(data []byte, raw string) bool {
 		if lo < 0 {
 			lo = 0
 		}
-		if classify.IsCredentialSuffixLabel(string(data[lo:pos])) {
+		if label(string(data[lo:pos])) {
 			return true
 		}
 		off = pos + 1
@@ -260,7 +265,8 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 // could expose. The word in a login to any other host, or one that cannot be read, keeps the finding.
 func dummyLogin(f analyzeResult, data []byte) bool {
 	pw, ok := dummyCandidate(f.raw)
-	if !ok {
+	// a bare word is a login's password only when a detector read it from a URL (not PGPASSWORD=fake)
+	if !ok || pw == f.raw && f.EntityType != customdetectors.URLLoginCredentialName && f.EntityType != customdetectors.DBConnectionURIName {
 		return false
 	}
 	n := 0
@@ -268,8 +274,12 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if string(data[m[2]:m[3]]) != pw {
 			continue
 		}
-		// a character escape after the match may hide the rest of the host (localhost\u002eacme.io, \x2e)
-		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local || m[1]+1 < len(data) && data[m[1]] == '\\' && strings.IndexByte("uUx01234567", data[m[1]+1]) >= 0 {
+		// a character escape after the match, however deeply escaped, may hide the rest of the host (localhost\u002eacme.io)
+		e := m[1]
+		for e < len(data) && data[e] == '\\' {
+			e++
+		}
+		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local || e > m[1] && e < len(data) && strings.IndexByte("uUx01234567", data[e]) >= 0 {
 			return false
 		}
 		n++

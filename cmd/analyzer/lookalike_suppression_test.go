@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
+	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
 )
 
 func lookalikeScanner(t *testing.T) *scanner {
@@ -88,10 +89,15 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		"DB=postgresql://app:fake@localhost/app\nprod login app:fake@db.acme.io",            // a login that cannot be read as a URL
 		`{"url":"postgresql://app:fake@localhost\u002eacme.io/app"}`,
 		`db = "postgresql://app:fake@localhost\x2eacme.io/app"`, // an escaped dot hides the rest of the host
+		`{"out":"{\\"url\\":\\"postgresql://app:fake@localhost\\\\u002eacme.io/app\\"}"}`,
 	} {
 		require.False(t, dummy("fake", text), text)
 	}
 	require.True(t, dummy("fake", `{"output":"url = \"postgresql://app:fake@localhost/app\""}`))
+	// a bare word from another detector is not known to be a login's password
+	bare := "DB=postgresql://app:fake@localhost/app\nPGPASSWORD=fake psql -h db.acme.io -U app"
+	require.False(t, dummyLogin(analyzeResult{EntityType: "generic-secret", raw: "fake"}, []byte(bare)))
+	require.True(t, dummyLogin(analyzeResult{EntityType: customdetectors.URLLoginCredentialName, raw: "fake"}, []byte("DB=postgresql://app:fake@localhost/app")))
 }
 
 // Class and field names next to a vendor keyword are not that vendor's key.
@@ -192,4 +198,18 @@ func TestVendorSuppressionStaysWithinBudget(t *testing.T) {
 	t0 := time.Now()
 	prodScanner(t).scan(context.Background(), []byte(b.String()), 0)
 	require.Less(t, time.Since(t0), 5*time.Second)
+}
+
+// The vendor veto reads camelCase, license: and escaped-JSON labels; the shared label check used by the
+// entropy detector stays narrow, so publicKey= does not turn into a credential label there.
+func TestCredentialLabelForms(t *testing.T) {
+	for _, v := range []string{"privacy_key=", "lithicApiToken: ", "clientSecret := ", "LicenseKey ", "license: ", `\"privacy_key\": \"`} {
+		require.True(t, classify.IsCredentialLabel(v), v)
+	}
+	for _, v := range []string{"Jira Cloud ID: ", "monkey: ", "parentId: ", "sublicense: "} {
+		require.False(t, classify.IsCredentialLabel(v), v)
+	}
+	for _, v := range []string{"publicKey=", "cacheKey=", "license="} {
+		require.False(t, classify.IsCredentialSuffixLabel(v), v)
+	}
 }
