@@ -285,7 +285,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if string(data[m[2]:m[3]]) != pw {
 			continue
 		}
-		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local || hostContinues(data[m[1]:]) {
+		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local {
 			return false
 		}
 		n++
@@ -295,40 +295,6 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 
 // loginURL is a URL login, scheme://user:password@host[/path], JSON-escaped slashes included; group 1 is the password.
 var loginURL = regexp.MustCompile(`[A-Za-z][\w+.-]*:(?:\\?/){2}[^\s"'\x60<>@/:\\]*:([^\s"'\x60<>@/\\]*)@(?:[^\s"'\x60<>\\]|\\/)*`)
-
-// hostContinues reports text right after a login that may add to its host: a character escape (localhost\u002e,
-// \.) or a join after the closing quote (+, ., $, ||, &, ~, an adjacent literal or a word glued on). An escaped newline, or a quote
-// followed by a full stop and a space, ends the login like plain text does.
-func hostContinues(rest []byte) bool {
-	e := 0
-	for e < len(rest) && rest[e] == '\\' {
-		e++
-	}
-	if e >= len(rest) {
-		return false
-	}
-	if strings.IndexByte("\"'`", rest[e]) < 0 {
-		return e > 0 && strings.IndexByte("nrt", rest[e]) < 0
-	}
-	after := rest[e+1:]
-	join := bytes.TrimLeft(after, " \t\r\n")
-	if len(join) == 0 {
-		return false
-	}
-	if join[0] == '.' { // a join when spaced (" . $host") or glued to what follows (".$host"), else a full stop
-		return len(join) < len(after) || len(join) > 1 && strings.IndexByte(" \t\r\n", join[1]) < 0
-	}
-	if strings.IndexByte("+$|&~", join[0]) >= 0 ||
-		len(join) == len(after) && strings.IndexByte(",;:)]}>\\\"'`", join[0]) < 0 { // a word glued on, as shell does
-		return true
-	}
-	// an adjacent literal opens with a quote escaped like the closing one; a less escaped quote ends an outer string
-	k := 0
-	for k < len(join) && join[k] == '\\' {
-		k++
-	}
-	return k == e && k < len(join) && strings.IndexByte("\"'", join[k]) >= 0
-}
 
 // dummyCandidate returns the never-working password a finding holds: the finding itself, or the
 // password of a local login URL. A match that stops at its '@' leaves the host to the text check.
@@ -360,7 +326,8 @@ func parseLogin(raw string) (pw string, local, ok bool) {
 	if name := u.User.Username(); !ok || name != "" && !classify.IsPlainUsername(name) {
 		return "", false, false
 	}
-	return pw, isLoopback(u.Hostname()), true
+	// a port or path fixes the host: text joined on after the URL (" + DOMAIN, \u002e, "-prod") can only extend those
+	return pw, isLoopback(u.Hostname()) && (u.Port() != "" || u.Path != ""), true
 }
 
 // isLoopback reports a host on this machine.

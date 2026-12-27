@@ -90,8 +90,12 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		`{"url":"postgresql://app:fake@localhost\u002eacme.io/app"}`,
 		`db = "postgresql://app:fake@localhost\x2eacme.io/app"`, // an escaped dot hides the rest of the host
 		`{"out":"{\\"url\\":\\"postgresql://app:fake@localhost\\\\u002eacme.io/app\\"}"}`,
-		`url = "postgresql://app:fake@localhost" + ".acme.io/app"`,       // a host joined in code
-		`DATABASE_URL=postgresql://app:fake@localhost"${DB_SUFFIX}"/app`, // a host joined in shell
+		`url = "postgresql://app:fake@localhost" + ".acme.io/app"`,                    // a host joined in code
+		`DATABASE_URL=postgresql://app:fake@localhost"${DB_SUFFIX}"/app`,              // a host joined in shell
+		`DSN = "postgresql://app:fake@localhost" f".{domain}/app"`,                    // a host joined by a prefixed literal
+		`{"out":"url = (\"postgresql://app:fake@localhost\"\n    \".acme.io/app\")"}`, // joined on the next, escaped, line
+		`DATABASE_URL="postgresql://app:fake@localhost"-prod.acme.io/app`,             // a word glued on in shell
+		"REDIS_URL=redis://admin:fake@localhost",                                      // no port or path to fix the host
 	} {
 		require.False(t, dummy("fake", text), text)
 	}
@@ -186,7 +190,7 @@ func TestIsPlainUsername(t *testing.T) {
 
 // Many logins in one text are read in one pass.
 func TestDummyLoginStaysLinear(t *testing.T) {
-	text := []byte(strings.Repeat("u = \"postgresql://app:fake@127.0.0.1\"\n", 100_000))
+	text := []byte(strings.Repeat("u = \"postgresql://app:fake@127.0.0.1/none\"\n", 100_000))
 	t0 := time.Now()
 	require.True(t, dummyLogin(analyzeResult{EntityType: "db-connection-uri", raw: "fake"}, text))
 	require.Less(t, time.Since(t0), 2*time.Second)
@@ -220,21 +224,5 @@ func TestCredentialLabelForms(t *testing.T) {
 	}
 	for _, v := range []string{"publicKey=", "cacheKey=", "license="} {
 		require.False(t, classify.IsCredentialSuffixLabel(v), v)
-	}
-}
-
-// A full stop after a closing quote ends a sentence; it does not join anything onto the host.
-func TestHostContinues(t *testing.T) {
-	require.False(t, hostContinues([]byte("`. Next sentence")))
-	require.False(t, hostContinues([]byte(`\"}`)))
-	require.True(t, hostContinues([]byte(`\\u002eacme.io`)))
-	require.True(t, hostContinues([]byte(`" + DOMAIN`)))
-	require.True(t, hostContinues([]byte(`\" + DOMAIN\"}`)))
-	require.True(t, hostContinues([]byte(`\"${DB_SUFFIX}\"/app`)))
-	for _, joined := range []string{`" . ".acme.io/app";`, `".".acme.io"`, `" ".acme.io/app")`, `"'.acme.io'`, `\.acme.io`, `"-prod.acme.io/app`} {
-		require.True(t, hostContinues([]byte(joined)), joined)
-	}
-	for _, ended := range []string{"` to run it locally.", "`.", "`.\nNext", `\"}`, `\n`, "", " and more", `", "next"`, "`, and", "`)", `\",\"next\"`} {
-		require.False(t, hostContinues([]byte(ended)), ended)
 	}
 }
