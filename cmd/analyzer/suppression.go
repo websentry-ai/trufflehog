@@ -506,16 +506,26 @@ var vendorSuppressionBudget = time.Second
 
 type vendorBudgetKey struct{}
 
-// withVendorBudget fixes once per request when those checks stop: after the budget, or a third of the time left
-// before the deadline, so encoded scanning keeps its time.
+// withVendorBudget gives the request one budget for those checks. Its clock starts at the first suppression pass,
+// not before detection, and ends after the budget or a third of the time then left, so encoded scanning keeps its time.
 func withVendorBudget(ctx context.Context) context.Context {
-	until := time.Now().Add(vendorSuppressionBudget)
-	if d, ok := ctx.Deadline(); ok {
-		if t := time.Now().Add(time.Until(d) / 3); t.Before(until) {
-			until = t
+	return context.WithValue(ctx, vendorBudgetKey{}, new(time.Time))
+}
+
+func vendorBudgetEnd(ctx context.Context) time.Time {
+	until, ok := ctx.Value(vendorBudgetKey{}).(*time.Time)
+	if !ok {
+		until = new(time.Time)
+	}
+	if until.IsZero() {
+		*until = time.Now().Add(vendorSuppressionBudget)
+		if d, ok := ctx.Deadline(); ok {
+			if t := time.Now().Add(time.Until(d) / 3); t.Before(*until) {
+				*until = t
+			}
 		}
 	}
-	return context.WithValue(ctx, vendorBudgetKey{}, until)
+	return *until
 }
 
 // shapes counts token shapes across the WHOLE request, not the window being
@@ -531,10 +541,7 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
-	until, ok := ctx.Value(vendorBudgetKey{}).(time.Time)
-	if !ok {
-		until = withVendorBudget(ctx).Value(vendorBudgetKey{}).(time.Time)
-	}
+	until := vendorBudgetEnd(ctx)
 	for _, f := range in {
 		// past the budget the whole-request checks are skipped and their findings kept
 		suppress, reason, mode := s.decideAny(f, shapes, data, time.Now().Before(until))

@@ -204,6 +204,18 @@ func TestPastTheBudgetOnlyWholeRequestChecksStop(t *testing.T) {
 	require.Empty(t, s.applySuppression(context.Background(), in, []byte("see https://example.com/x?t=9xKq2vRt8mNpQrLwZbNhT4yUc6"), nil))
 }
 
+// The budget's clock starts at the first suppression pass, so slow detection before it does not use it up.
+func TestVendorBudgetStartsAtSuppression(t *testing.T) {
+	defer func(b time.Duration) { vendorSuppressionBudget = b }(vendorSuppressionBudget)
+	vendorSuppressionBudget = 50 * time.Millisecond
+	s := prodScanner(t)
+	ctx := withVendorBudget(context.Background())
+	time.Sleep(100 * time.Millisecond) // detection
+	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app"
+	in := []analyzeResult{{EntityType: "Borgbase", raw: path[1:]}}
+	require.Empty(t, s.applySuppression(ctx, in, []byte("/srv/borgbase"+path+"\n"), nil))
+}
+
 // The vendor rules take at most a third of the time left to the request, so an expiring request keeps its findings.
 func TestVendorRulesLeaveTheRequestItsTime(t *testing.T) {
 	s := prodScanner(t)

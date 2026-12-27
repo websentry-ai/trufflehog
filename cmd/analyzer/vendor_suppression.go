@@ -294,21 +294,37 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 // loginURL is a URL login, scheme://user:password@host[/path], JSON-escaped slashes included; group 1 is the password.
 var loginURL = regexp.MustCompile(`[A-Za-z][\w+.-]*:(?:\\?/){2}[^\s"'\x60<>@/:\\]*:([^\s"'\x60<>@/\\]*)@(?:[^\s"'\x60<>\\]|\\/)*`)
 
-// hostContinues reports text right after a login that may add to its host: a character escape, however deeply
-// escaped (localhost\u002eacme.io), or a join after the closing quote ("...@localhost" + DOMAIN, "${SUFFIX}").
+// hostContinues reports text right after a login that may add to its host: a character escape (localhost\u002e,
+// \.) or a join after the closing quote (+, ., $, ||, &, ~ or an adjacent literal). An escaped newline, or a quote
+// followed by a full stop and a space, ends the login like plain text does.
 func hostContinues(rest []byte) bool {
 	e := 0
 	for e < len(rest) && rest[e] == '\\' {
 		e++
 	}
-	if e > 0 && e < len(rest) && strings.IndexByte("uUx01234567", rest[e]) >= 0 {
-		return true
-	}
-	if e >= len(rest) || strings.IndexByte("\"'`", rest[e]) < 0 {
+	if e >= len(rest) {
 		return false
 	}
-	join := bytes.TrimLeft(rest[e+1:], " \t") // after the closing quote, escaped (\") or not
-	return bytes.HasPrefix(join, []byte("+")) || bytes.HasPrefix(join, []byte("$")) || bytes.HasPrefix(join, []byte(".."))
+	if strings.IndexByte("\"'`", rest[e]) < 0 {
+		return e > 0 && strings.IndexByte("nrt", rest[e]) < 0
+	}
+	after := rest[e+1:]
+	join := bytes.TrimLeft(after, " \t")
+	if len(join) == 0 {
+		return false
+	}
+	if join[0] == '.' { // a join when spaced (" . $host") or glued to what follows (".$host"), else a full stop
+		return len(join) < len(after) || len(join) > 1 && strings.IndexByte(" \t\r\n", join[1]) < 0
+	}
+	if strings.IndexByte("+$|&~", join[0]) >= 0 {
+		return true
+	}
+	// an adjacent literal opens with a quote escaped like the closing one; a less escaped quote ends an outer string
+	k := 0
+	for k < len(join) && join[k] == '\\' {
+		k++
+	}
+	return k == e && k < len(join) && strings.IndexByte("\"'", join[k]) >= 0
 }
 
 // dummyCandidate returns the never-working password a finding holds: the finding itself, or the

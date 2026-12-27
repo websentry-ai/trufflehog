@@ -230,4 +230,10 @@ func TestHostContinues(t *testing.T) {
 	require.True(t, hostContinues([]byte(`" + DOMAIN`)))
 	require.True(t, hostContinues([]byte(`\" + DOMAIN\"}`)))
 	require.True(t, hostContinues([]byte(`\"${DB_SUFFIX}\"/app`)))
+	for _, joined := range []string{`" . ".acme.io/app";`, `".".acme.io"`, `" ".acme.io/app")`, `"'.acme.io'`, `\.acme.io`} {
+		require.True(t, hostContinues([]byte(joined)), joined)
+	}
+	for _, ended := range []string{"` to run it locally.", "`.", "`.\nNext", `\"}`, `\n`, "", " and more", `", "next"`} {
+		require.False(t, hostContinues([]byte(ended)), ended)
+	}
 }
