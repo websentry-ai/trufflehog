@@ -160,15 +160,6 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	}) {
 		return true, reasonVendorStructuralEmbedded
 	}
-	// A path made only of words is never a token, whatever detector read it, unless the detector pairs
-	// it with a key ID (an AWS secret may contain '/').
-	path := f.raw
-	if !strings.HasPrefix(path, "/") && bytes.Contains(data, []byte("/"+path)) {
-		path = "/" + path // a match that starts after the path's leading '/'
-	}
-	if _, paired := secretPartsByEntity[f.EntityType]; !paired && classify.IsFilePath(path) && !credentialVetoed(data, f.raw) {
-		return true, reasonVendorStructuralCode
-	}
 	rule, ok := vendorStructuralRules[f.EntityType]
 	if !ok {
 		return false, ""
@@ -180,6 +171,17 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 		return false, ""
 	}
 	return true, rule.reason
+}
+
+// wordOnlyPath reports a path made only of words, which is never a token whatever detector read it, unless the
+// detector pairs it with a key ID (an AWS secret may contain '/') or a credential label introduces it.
+func wordOnlyPath(f analyzeResult, data []byte) bool {
+	path := f.raw
+	if !strings.HasPrefix(path, "/") && bytes.Contains(data, []byte("/"+path)) {
+		path = "/" + path // a match that starts after the path's leading '/'
+	}
+	_, paired := secretPartsByEntity[f.EntityType]
+	return !paired && classify.IsFilePath(path) && !credentialVetoed(data, f.raw)
 }
 
 // credentialVetoed reports a value that sits in a credential context or after a
@@ -274,12 +276,7 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 		if string(data[m[2]:m[3]]) != pw {
 			continue
 		}
-		// a character escape after the match, however deeply escaped, may hide the rest of the host (localhost\u002eacme.io)
-		e := m[1]
-		for e < len(data) && data[e] == '\\' {
-			e++
-		}
-		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local || e > m[1] && e < len(data) && strings.IndexByte("uUx01234567", data[e]) >= 0 {
+		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local || hostContinues(data[m[1]:]) {
 			return false
 		}
 		n++
@@ -289,6 +286,23 @@ func dummyLogin(f analyzeResult, data []byte) bool {
 
 // loginURL is a URL login, scheme://user:password@host[/path], JSON-escaped slashes included; group 1 is the password.
 var loginURL = regexp.MustCompile(`[A-Za-z][\w+.-]*:(?:\\?/){2}[^\s"'\x60<>@/:\\]*:([^\s"'\x60<>@/\\]*)@(?:[^\s"'\x60<>\\]|\\/)*`)
+
+// hostContinues reports text right after a login that may add to its host: a character escape, however deeply
+// escaped (localhost\u002eacme.io), or a join after the closing quote ("...@localhost" + DOMAIN, "${SUFFIX}").
+func hostContinues(rest []byte) bool {
+	e := 0
+	for e < len(rest) && rest[e] == '\\' {
+		e++
+	}
+	if e > 0 && e < len(rest) && strings.IndexByte("uUx01234567", rest[e]) >= 0 {
+		return true
+	}
+	if len(rest) == 0 || strings.IndexByte("\"'`", rest[0]) < 0 {
+		return false
+	}
+	join := bytes.TrimLeft(rest[1:], " \t")
+	return bytes.HasPrefix(join, []byte("+")) || bytes.HasPrefix(join, []byte("$")) || bytes.HasPrefix(join, []byte(".."))
+}
 
 // dummyCandidate returns the never-working password a finding holds: the finding itself, or the
 // password of a local login URL. A match that stops at its '@' leaves the host to the text check.

@@ -189,8 +189,9 @@ func TestFilePathIsCountedAsEvaluated(t *testing.T) {
 	require.Equal(t, 1.0, testutil.ToFloat64(suppressed)-beforeSuppressed, "the path is dropped")
 }
 
-// Past the vendor budget the vendor rules do not run, so the finding is kept and not counted as evaluated.
-func TestFindingPastTheBudgetIsNotCountedAsEvaluated(t *testing.T) {
+// Past the budget only the whole-request checks stop: the path is kept, while the cheap URL rule still drops a
+// generic finding in a link, and both still count as evaluated.
+func TestPastTheBudgetOnlyWholeRequestChecksStop(t *testing.T) {
 	defer func(b time.Duration) { vendorSuppressionBudget = b }(vendorSuppressionBudget)
 	vendorSuppressionBudget = 0
 	s := prodScanner(t)
@@ -198,7 +199,9 @@ func TestFindingPastTheBudgetIsNotCountedAsEvaluated(t *testing.T) {
 	before := testutil.ToFloat64(evaluated)
 	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app"
 	require.NotEmpty(t, s.scan(context.Background(), []byte("/srv/borgbase"+path+"\n"), 0), "the path is kept")
-	require.Equal(t, before, testutil.ToFloat64(evaluated))
+	require.Equal(t, before+1, testutil.ToFloat64(evaluated))
+	in := []analyzeResult{{EntityType: customdetectors.EntropyName, raw: "9xKq2vRt8mNpQrLwZbNhT4yUc6"}}
+	require.Empty(t, s.applySuppression(context.Background(), in, []byte("see https://example.com/x?t=9xKq2vRt8mNpQrLwZbNhT4yUc6"), nil))
 }
 
 // The vendor rules take at most a third of the time left to the request, so an expiring request keeps its findings.

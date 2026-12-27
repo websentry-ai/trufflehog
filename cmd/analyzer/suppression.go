@@ -501,8 +501,22 @@ func hexChainNeighbor(data []byte, dashPos, dir int) bool {
 	return true
 }
 
-// vendorSuppressionBudget bounds the time the vendor rules, which read the whole request per value, spend on one request.
+// vendorSuppressionBudget bounds the time one request spends on the vendor checks that read the whole request per value.
 var vendorSuppressionBudget = time.Second
+
+type vendorBudgetKey struct{}
+
+// withVendorBudget fixes once per request when those checks stop: after the budget, or a third of the time left
+// before the deadline, so encoded scanning keeps its time.
+func withVendorBudget(ctx context.Context) context.Context {
+	until := time.Now().Add(vendorSuppressionBudget)
+	if d, ok := ctx.Deadline(); ok {
+		if t := time.Now().Add(time.Until(d) / 3); t.Before(until) {
+			until = t
+		}
+	}
+	return context.WithValue(ctx, vendorBudgetKey{}, until)
+}
 
 // shapes counts token shapes across the WHOLE request, not the window being
 // scanned: bulk-list suppression asks whether a value is one of many alike in
@@ -517,18 +531,13 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
-	vendorUntil := time.Now().Add(vendorSuppressionBudget)
-	if d, ok := ctx.Deadline(); ok {
-		if t := time.Now().Add(time.Until(d) / 3); t.Before(vendorUntil) {
-			vendorUntil = t // leave the rest of the request (encoded scanning) its time
-		}
+	until, ok := ctx.Value(vendorBudgetKey{}).(time.Time)
+	if !ok {
+		until = withVendorBudget(ctx).Value(vendorBudgetKey{}).(time.Time)
 	}
 	for _, f := range in {
-		vendorMode := s.vendorMode
-		if time.Now().After(vendorUntil) {
-			vendorMode = suppressionOff // past the budget, findings are kept
-		}
-		suppress, reason, mode := s.decideAny(f, shapes, data, vendorMode)
+		// past the budget the whole-request checks are skipped and their findings kept
+		suppress, reason, mode := s.decideAny(f, shapes, data, time.Now().Before(until))
 		if !suppress {
 			kept = append(kept, f)
 			continue
@@ -546,18 +555,19 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	return kept
 }
 
-func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, vendorMode suppressionMode) (bool, string, suppressionMode) {
+func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, inBudget bool) (bool, string, suppressionMode) {
 	if s.mode != suppressionOff {
 		if suppress, reason := decideSuppression(f, shapes, data); suppress {
 			return true, reason, s.mode
 		}
 	}
+	vendorMode := s.vendorMode
 	if vendorMode == suppressionOff {
 		return false, "", suppressionOff
 	}
 	// Every finding that reaches the vendor rules is counted, so each vendor suppression has a denominator.
 	vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, vendorMode.String()).Inc()
-	if dummyLogin(f, data) {
+	if inBudget && dummyLogin(f, data) {
 		return true, reasonVendorStructuralNoise, vendorMode
 	}
 	if isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
@@ -566,6 +576,9 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte,
 		}
 	}
 	if !isGenericDetectorName(f.EntityType) {
+		if inBudget && wordOnlyPath(f, data) {
+			return true, reasonVendorStructuralCode, vendorMode
+		}
 		if suppress, reason := decideVendorSuppression(f, data); suppress {
 			return true, reason, vendorMode
 		}

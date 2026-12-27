@@ -90,6 +90,8 @@ func TestLookalike_DummyDatabasePasswords(t *testing.T) {
 		`{"url":"postgresql://app:fake@localhost\u002eacme.io/app"}`,
 		`db = "postgresql://app:fake@localhost\x2eacme.io/app"`, // an escaped dot hides the rest of the host
 		`{"out":"{\\"url\\":\\"postgresql://app:fake@localhost\\\\u002eacme.io/app\\"}"}`,
+		`url = "postgresql://app:fake@localhost" + ".acme.io/app"`,       // a host joined in code
+		`DATABASE_URL=postgresql://app:fake@localhost"${DB_SUFFIX}"/app`, // a host joined in shell
 	} {
 		require.False(t, dummy("fake", text), text)
 	}
@@ -147,13 +149,11 @@ func TestLookalike_FilePathIsNotASecret(t *testing.T) {
 		{"/aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", "azure /aB3x/Qz9+kLm/Pw2r8TfYhN4vXc0Jq", false},
 		{"/QzkLm/PwrTfYhN/vXcJqAbDeFgHiJkLmN", "azure /QzkLm/PwrTfYhN/vXcJqAbDeFgHiJkLmN", false},
 	} {
-		got, _ := decideVendorSuppression(analyzeResult{EntityType: "Azure", raw: tc.raw}, []byte(tc.text))
-		require.Equal(t, tc.want, got, tc.text)
+		require.Equal(t, tc.want, wordOnlyPath(analyzeResult{EntityType: "Azure", raw: tc.raw}, []byte(tc.text)), tc.text)
 	}
 	// A secret paired with its key ID may contain '/', so a path-shaped one is still reported.
-	got, _ := decideVendorSuppression(analyzeResult{EntityType: "AWS", raw: "/Quartz/jived/fox/waltz/Cymbals/hen/dugo"},
-		[]byte("AKIAIOSFODNN7EXAMPLE\n/Quartz/jived/fox/waltz/Cymbals/hen/dugo"))
-	require.False(t, got)
+	require.False(t, wordOnlyPath(analyzeResult{EntityType: "AWS", raw: "/Quartz/jived/fox/waltz/Cymbals/hen/dugo"},
+		[]byte("AKIAIOSFODNN7EXAMPLE\n/Quartz/jived/fox/waltz/Cymbals/hen/dugo")))
 }
 
 // A detector match that starts after the path's leading '/' is still read as the path.
@@ -189,15 +189,21 @@ func TestDummyLoginStaysLinear(t *testing.T) {
 	require.Less(t, time.Since(t0), 2*time.Second)
 }
 
-// The vendor rules stop at their time budget, so a large inventory of distinct paths stays bounded.
+// The whole-request checks stop at the request's budget, so they add a bounded time to a large inventory of paths.
 func TestVendorSuppressionStaysWithinBudget(t *testing.T) {
 	var b strings.Builder
-	for i := 0; b.Len() < 1<<20-200; i++ {
+	for i := 0; b.Len() < 1<<18; i++ {
 		fmt.Fprintf(&b, "borgbase /home/deploy%s/app%s\n", strings.Repeat("/projects", 15), strings.Map(func(r rune) rune { return r - '0' + 'a' }, fmt.Sprintf("%05d", i)))
 	}
-	t0 := time.Now()
-	prodScanner(t).scan(context.Background(), []byte(b.String()), 0)
-	require.Less(t, time.Since(t0), 5*time.Second)
+	timed := func(budget time.Duration) time.Duration {
+		defer func(b time.Duration) { vendorSuppressionBudget = b }(vendorSuppressionBudget)
+		vendorSuppressionBudget = budget
+		t0 := time.Now()
+		prodScanner(t).scan(context.Background(), []byte(b.String()), 0)
+		return time.Since(t0)
+	}
+	// the whole-request checks add at most about the budget to what the other rules already spend
+	require.Less(t, timed(vendorSuppressionBudget)-timed(0), vendorSuppressionBudget+time.Second)
 }
 
 // The vendor veto reads camelCase, license: and escaped-JSON labels; the shared label check used by the
@@ -212,4 +218,12 @@ func TestCredentialLabelForms(t *testing.T) {
 	for _, v := range []string{"publicKey=", "cacheKey=", "license="} {
 		require.False(t, classify.IsCredentialSuffixLabel(v), v)
 	}
+}
+
+// A full stop after a closing quote ends a sentence; it does not join anything onto the host.
+func TestHostContinues(t *testing.T) {
+	require.False(t, hostContinues([]byte("`. Next sentence")))
+	require.False(t, hostContinues([]byte(`\"}`)))
+	require.True(t, hostContinues([]byte(`\\u002eacme.io`)))
+	require.True(t, hostContinues([]byte(`" + DOMAIN`)))
 }
