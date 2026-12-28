@@ -496,6 +496,15 @@ func IsCredentialSuffixLabel(before string) bool {
 	return credSuffixLabelPat.MatchString(before)
 }
 
+// credLabelPat also reads camelCase (clientSecret :=, LicenseKey <value>), a bare license: label
+// and escaped JSON quotes. Kept apart from credSuffixLabelPat so the entropy detector's labels do not widen.
+var credLabelPat = regexp.MustCompile("(?i)(?:[a-z0-9]+(?:[_-](?:api[_-]?key|key|token|secret|credential|password|passwd|licen[cs]e)|(?-i:[a-z0-9](?:Key|Token|Secret|Credential|Password|Passwd|Licen[cs]e)))|\\blicen[cs]e)[\"'`\\]\\\\ ]*(?::=|[:=]|\\s)\\s*\\\\?[\"'`]?\\s*$")
+
+// IsCredentialLabel reports a credential label ending before, in any of the forms credLabelPat reads.
+func IsCredentialLabel(before string) bool {
+	return credLabelPat.MatchString(before)
+}
+
 var credentialContextPat = regexp.MustCompile("(?i)\\b(?:secret|api[_-]?key|apikey|password|passwd|private[_-]?key|signing|credential|access[_-]?key|auth[_-]?token|bearer|keys?)\\b")
 
 func IsCredentialContext(before string) bool {
@@ -752,6 +761,21 @@ func isPlainSettingValue(key, val string) bool {
 	return false
 }
 
+// IsFilePath matches an absolute or home-relative path whose every name is a
+// word (/Users/jdoe/projects/frontend-app). Random key text fails the word test.
+func IsFilePath(v string) bool {
+	rest := strings.TrimPrefix(v, "~")
+	if !strings.HasPrefix(rest, "/") || strings.Count(rest, "/") < 3 {
+		return false
+	}
+	for _, w := range strings.FieldsFunc(rest, func(r rune) bool { return strings.ContainsRune("/._-", r) }) {
+		if !isPronounceableSeg(w) || strings.ToLower(w[1:]) != w[1:] {
+			return false
+		}
+	}
+	return true
+}
+
 func IsCodeLike(v string) bool {
 	return codeDelimPat.MatchString(v) || dottedIdentPat.MatchString(v)
 }
@@ -902,6 +926,41 @@ var placeholderPasswords = map[string]bool{
 	"postgres": true, "mysql": true, "anonymous": true, "tiger": true, "default": true, "test": true,
 }
 
+// unusedPasswords are words people write as a login's password when it is not
+// meant to work. They count only as the whole password of a URL login with a
+// plain username; elsewhere a short word can be a real password.
+var unusedPasswords = map[string]bool{"unused": true, "fake": true, "invalid": true}
+
+func IsUnusedPassword(v string) bool { return unusedPasswords[strings.ToLower(v)] }
+
+// IsPlainUsername matches a short lowercase account name (app, svc, studio,
+// deploy-bot, user1) rather than a token: at most twelve characters, at most
+// two digits and only at the end, and every letter run longer than four reads as a word.
+func IsPlainUsername(v string) bool {
+	if v == "" || len(v) > 12 {
+		return false
+	}
+	digits := 0
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		switch {
+		case c >= '0' && c <= '9':
+			digits++
+		case (c < 'a' || c > 'z') && c != '_' && c != '-' && c != '.':
+			return false
+		}
+	}
+	if digits > 2 || strings.ContainsAny(strings.TrimRight(v, "0123456789"), "0123456789") || len(v) > 8 && strings.Trim(v, "0123456789abcdef") == "" {
+		return false
+	}
+	for _, w := range strings.FieldsFunc(v, func(r rune) bool { return r < 'a' || r > 'z' }) {
+		if len(w) > 4 && !isPronounceableSeg(w) {
+			return false
+		}
+	}
+	return true
+}
+
 // IsAtlassianNoise matches only non-credential shapes for the Atlassian/JiraToken
 // built-in detectors: UUIDs and UUID fragments, mongo/hex object ids, all-lowercase
 // dictionary kebab keys, and dictionary camelCase identifiers. Real Atlassian tokens
@@ -919,6 +978,34 @@ func IsAtlassianNoise(v string) bool {
 
 // IsWordConcat reports a camelCase identifier made of dictionary-like words.
 func IsWordConcat(v string) bool { return isWordConcatToken(v) }
+
+// IsIdentifierName is a stricter IsWordConcat for detectors whose keys can be
+// letters only: every camel segment must read as a word, with at most one of
+// two letters. About 3 in 100,000 random 16-character keys pass; IsWordConcat
+// passes about 2 in 100.
+func IsIdentifierName(v string) bool {
+	if !isWordConcatToken(v) {
+		return false
+	}
+	short := 0
+	for _, s := range splitCamel(v) {
+		if !isPronounceableSeg(s) || strings.ToLower(s[1:]) != s[1:] {
+			return false
+		}
+		run := 0
+		for i := 0; i < len(s); i++ {
+			if strings.IndexByte("aeiouy", s[i]|0x20) >= 0 {
+				run = 0
+			} else if run++; run > 3 {
+				return false
+			}
+		}
+		if len(s) < 3 {
+			short++
+		}
+	}
+	return short <= 1
+}
 
 func isKebabDictionary(v string) bool {
 	if !strings.Contains(v, "-") {

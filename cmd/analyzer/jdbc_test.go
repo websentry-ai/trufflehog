@@ -125,7 +125,7 @@ func TestJDBC_OtherVendorRulesUnaffected(t *testing.T) {
 		require.False(t, rule.match(tc.reported),
 			"%s must still report %q", tc.entity, tc.reported)
 	}
-	require.Len(t, vendorStructuralRules, 11,
+	require.Len(t, vendorStructuralRules, 13,
 		"a rule was added or removed; enabling the mode affects all of them, "+
 			"so the set is part of the deploy decision")
 }

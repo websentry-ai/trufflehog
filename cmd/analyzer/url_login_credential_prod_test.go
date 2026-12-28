@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 )
@@ -43,8 +44,9 @@ func fakePassword(n int, seed int64) string {
 // threshold the gateway sends.
 func entitiesOver(t *testing.T, s *scanner, text, secret string) []string {
 	t.Helper()
-	ps := strings.Index(text, secret)
-	pe := ps + len(secret)
+	i := strings.Index(text, secret) // findings carry rune offsets
+	ps := utf8.RuneCountInString(text[:i])
+	pe := ps + utf8.RuneCountInString(secret)
 	var got []string
 	for _, r := range s.scan(context.Background(), []byte(text), 0.75) {
 		if r.Start < pe && r.End > ps {

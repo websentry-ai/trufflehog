@@ -7,6 +7,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
@@ -396,7 +397,7 @@ func suppressByContext(data []byte, raw string, requireAll bool, benignAt func(d
 	if len(rb) == 0 {
 		return false
 	}
-	anyBenign := false
+	anyBenign, prev := false, 0 // context stops at an earlier copy of raw, whose own context was already read
 	for off := 0; off+len(rb) <= len(data); {
 		i := bytes.Index(data[off:], rb)
 		if i < 0 {
@@ -409,17 +410,11 @@ func suppressByContext(data []byte, raw string, requireAll bool, benignAt func(d
 			off = pos + 1
 			continue
 		}
-		lo := pos - credentialContextWindow
-		if lo < 0 {
-			lo = 0
-		}
+		lo := max(pos-credentialContextWindow, min(prev, pos))
 		if classify.IsCredentialAssignment(string(data[lo:pos])) {
 			return false
 		}
-		klo := pos - credentialKeywordWindow
-		if klo < 0 {
-			klo = 0
-		}
+		klo := max(pos-credentialKeywordWindow, min(prev, pos))
 		if classify.IsCredentialContext(string(data[klo:pos])) {
 			return false
 		}
@@ -428,7 +423,7 @@ func suppressByContext(data []byte, raw string, requireAll bool, benignAt func(d
 		} else if requireAll {
 			return false
 		}
-		off = pos + 1
+		off, prev = pos+1, end
 	}
 	return anyBenign
 }
@@ -506,6 +501,33 @@ func hexChainNeighbor(data []byte, dashPos, dir int) bool {
 	return true
 }
 
+// vendorSuppressionBudget bounds the time one request spends on the vendor checks that read the whole request per value.
+var vendorSuppressionBudget = time.Second
+
+type vendorBudgetKey struct{}
+
+// withVendorBudget gives the request one budget for those checks. Its clock starts at the first suppression pass,
+// not before detection, and ends after the budget or a third of the time then left, so encoded scanning keeps its time.
+func withVendorBudget(ctx context.Context) context.Context {
+	return context.WithValue(ctx, vendorBudgetKey{}, new(time.Time))
+}
+
+func vendorBudgetEnd(ctx context.Context) time.Time {
+	until, ok := ctx.Value(vendorBudgetKey{}).(*time.Time)
+	if !ok {
+		until = new(time.Time)
+	}
+	if until.IsZero() {
+		*until = time.Now().Add(vendorSuppressionBudget)
+		if d, ok := ctx.Deadline(); ok {
+			if t := time.Now().Add(time.Until(d) / 3); t.Before(*until) {
+				*until = t
+			}
+		}
+	}
+	return *until
+}
+
 // shapes counts token shapes across the WHOLE request, not the window being
 // scanned: bulk-list suppression asks whether a value is one of many alike in
 // the document, and a window cannot answer that.
@@ -519,8 +541,10 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	}
 	kept := make([]analyzeResult, 0, len(in))
 	counts := map[string]int{}
+	until := vendorBudgetEnd(ctx)
 	for _, f := range in {
-		suppress, reason, mode := s.decideAny(f, shapes, data)
+		// past the budget the whole-request checks are skipped and their findings kept
+		suppress, reason, mode := s.decideAny(f, shapes, data, time.Now().Before(until))
 		if !suppress {
 			kept = append(kept, f)
 			continue
@@ -538,23 +562,32 @@ func (s *scanner) applySuppression(ctx context.Context, in []analyzeResult, data
 	return kept
 }
 
-func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte) (bool, string, suppressionMode) {
+func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte, inBudget bool) (bool, string, suppressionMode) {
 	if s.mode != suppressionOff {
 		if suppress, reason := decideSuppression(f, shapes, data); suppress {
 			return true, reason, s.mode
 		}
 	}
-	if s.vendorMode != suppressionOff && isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
+	vendorMode := s.vendorMode
+	if vendorMode == suppressionOff {
+		return false, "", suppressionOff
+	}
+	// Every finding that reaches the vendor rules is counted, so each vendor suppression has a denominator.
+	vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, vendorMode.String()).Inc()
+	if inBudget && dummyLogin(f, data) {
+		return true, reasonVendorStructuralNoise, vendorMode
+	}
+	if isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
 		if suppress, reason := decideURLAndUUID(f, data); suppress {
-			return true, reason, s.vendorMode
+			return true, reason, vendorMode
 		}
 	}
-	if s.vendorMode != suppressionOff && !isGenericDetectorName(f.EntityType) {
-		if isCuratedVendor(f.EntityType) {
-			vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, s.vendorMode.String()).Inc()
+	if !isGenericDetectorName(f.EntityType) {
+		if inBudget && wordOnlyPath(f, data) {
+			return true, reasonVendorStructuralCode, vendorMode
 		}
 		if suppress, reason := decideVendorSuppression(f, data); suppress {
-			return true, reason, s.vendorMode
+			return true, reason, vendorMode
 		}
 	}
 	return false, "", suppressionOff
