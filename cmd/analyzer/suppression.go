@@ -583,7 +583,11 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte,
 		}
 	}
 	if !isGenericDetectorName(f.EntityType) {
-		if inBudget && wordOnlyPath(f, data) {
+		if !inBudget {
+			suppress, reason := decideVendorByValue(f)
+			return suppress, reason, vendorMode
+		}
+		if wordOnlyPath(f, data) {
 			return true, reasonVendorStructuralCode, vendorMode
 		}
 		if suppress, reason := decideVendorSuppression(f, data); suppress {
