@@ -574,7 +574,11 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte,
 	}
 	// Every finding that reaches the vendor rules is counted, so each vendor suppression has a denominator.
 	vendorFindingsEvaluatedTotal.WithLabelValues(f.EntityType, vendorMode.String()).Inc()
-	if inBudget && dummyLogin(f, data) {
+	if !inBudget {
+		suppress, reason := decideVendorByValue(f)
+		return suppress, reason, vendorMode
+	}
+	if dummyLogin(f, data) {
 		return true, reasonVendorStructuralNoise, vendorMode
 	}
 	if isGenericDetectorName(f.EntityType) && f.EntityType != customdetectors.DBConnectionURIName {
@@ -583,10 +587,6 @@ func (s *scanner) decideAny(f analyzeResult, shapes map[string]int, data []byte,
 		}
 	}
 	if !isGenericDetectorName(f.EntityType) {
-		if !inBudget {
-			suppress, reason := decideVendorByValue(f)
-			return suppress, reason, vendorMode
-		}
 		if wordOnlyPath(f, data) {
 			return true, reasonVendorStructuralCode, vendorMode
 		}

@@ -192,8 +192,8 @@ func TestFilePathIsCountedAsEvaluated(t *testing.T) {
 	require.Equal(t, 1.0, testutil.ToFloat64(suppressed)-beforeSuppressed, "the path is dropped")
 }
 
-// Past the budget only the whole-request checks stop: the path is kept, while the cheap URL rule still drops a
-// generic finding in a link, and both still count as evaluated.
+// Past the budget every whole-request check stops: a path and a generic finding in a link are kept, and both still
+// count as evaluated.
 func TestPastTheBudgetOnlyWholeRequestChecksStop(t *testing.T) {
 	defer func(b time.Duration) { vendorSuppressionBudget = b }(vendorSuppressionBudget)
 	vendorSuppressionBudget = 0
@@ -203,8 +203,11 @@ func TestPastTheBudgetOnlyWholeRequestChecksStop(t *testing.T) {
 	path := "/home/deploy" + strings.Repeat("/projects", 15) + "/app"
 	require.NotEmpty(t, s.scan(context.Background(), []byte("/srv/borgbase"+path+"\n"), 0), "the path is kept")
 	require.Equal(t, before+1, testutil.ToFloat64(evaluated))
+	generic := vendorFindingsEvaluatedTotal.WithLabelValues(customdetectors.EntropyName, s.vendorMode.String())
+	before = testutil.ToFloat64(generic)
 	in := []analyzeResult{{EntityType: customdetectors.EntropyName, raw: "9xKq2vRt8mNpQrLwZbNhT4yUc6"}}
-	require.Empty(t, s.applySuppression(context.Background(), in, []byte("see https://example.com/x?t=9xKq2vRt8mNpQrLwZbNhT4yUc6"), nil))
+	require.Len(t, s.applySuppression(context.Background(), in, []byte("see https://example.com/x?t=9xKq2vRt8mNpQrLwZbNhT4yUc6"), nil), 1)
+	require.Equal(t, before+1, testutil.ToFloat64(generic))
 }
 
 // Past the budget a vendor finding is judged by its value alone: one that only its surroundings would clear is kept,
@@ -221,7 +224,9 @@ func TestPastTheBudgetVendorRulesReadOnlyTheValue(t *testing.T) {
 		{"inside a link", "FastlyPersonalToken", hexID, "https://example.com/x?t=" + hexID, 1},
 		{"inside an identifier", "FastlyPersonalToken", hexID, "fastly-" + hexID + "-exporter", 1},
 		{"shape a label could overrule", "Atlassian", hexID, "actor " + hexID, 1},
+		{"generic finding inside a link", customdetectors.EntropyName, hexID, "https://example.com/x?t=" + hexID, 1},
 		{"UUID", "Privacy", uuid, "Jira Cloud ID: " + uuid, 0},
+		{"generic UUID", customdetectors.EntropyName, uuid, "id " + uuid, 0},
 		{"placeholder login password", customdetectors.URLLoginCredentialName, "password", "https://app:password@api.acme.io", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -234,16 +239,35 @@ func TestPastTheBudgetVendorRulesReadOnlyTheValue(t *testing.T) {
 	}
 }
 
-// Many distinct vendor findings in a request of the largest size take about the budget, not a search of the request each.
+// A connection string's password is kept even when it is a UUID, within the budget and past it.
+func TestConnectionPasswordUUIDIsKept(t *testing.T) {
+	s := &scanner{vendorMode: suppressionEnforce}
+	pw := "3f2a9c1b-7d4e-4f60-a5b2-c3d4e5f60718"
+	in := []analyzeResult{{EntityType: customdetectors.DBConnectionURIName, raw: pw}}
+	doc := []byte("postgresql://app:" + pw + "@db.acme.io/main")
+	require.Len(t, s.applySuppression(context.Background(), in, doc, nil), 1)
+	defer func(b time.Duration) { vendorSuppressionBudget = b }(vendorSuppressionBudget)
+	vendorSuppressionBudget = 0
+	require.Len(t, s.applySuppression(context.Background(), in, doc, nil), 1)
+}
+
+// Many distinct findings in a request of the largest size take about the budget, not a search of the request each.
 func TestVendorRulesStayWithinBudgetForManyFindings(t *testing.T) {
+	for _, entity := range []string{"FastlyPersonalToken", customdetectors.EntropyName} {
+		t.Run(entity, func(t *testing.T) { requireWithinBudget(t, entity) })
+	}
+}
+
+func requireWithinBudget(t *testing.T, entity string) {
+	t.Helper()
 	s := &scanner{vendorMode: suppressionEnforce}
 	var doc strings.Builder
 	var in []analyzeResult
 	for i := 0; doc.Len() < maxBodyBytes-64; i++ {
 		sum := sha256.Sum256([]byte(strconv.Itoa(i)))
 		raw := hex.EncodeToString(sum[:16])
-		in = append(in, analyzeResult{EntityType: "FastlyPersonalToken", raw: raw})
-		doc.WriteString("fastly " + raw + "\n")
+		in = append(in, analyzeResult{EntityType: entity, raw: raw})
+		doc.WriteString("token " + raw + "\n")
 	}
 	t0 := time.Now()
 	s.applySuppression(context.Background(), in, []byte(doc.String()), nil)
