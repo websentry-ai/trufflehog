@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -202,6 +205,51 @@ func TestPastTheBudgetOnlyWholeRequestChecksStop(t *testing.T) {
 	require.Equal(t, before+1, testutil.ToFloat64(evaluated))
 	in := []analyzeResult{{EntityType: customdetectors.EntropyName, raw: "9xKq2vRt8mNpQrLwZbNhT4yUc6"}}
 	require.Empty(t, s.applySuppression(context.Background(), in, []byte("see https://example.com/x?t=9xKq2vRt8mNpQrLwZbNhT4yUc6"), nil))
+}
+
+// Past the budget a vendor finding is judged by its value alone: one that only its surroundings would clear is kept,
+// and one whose shape is never a secret is still dropped.
+func TestPastTheBudgetVendorRulesReadOnlyTheValue(t *testing.T) {
+	s := &scanner{vendorMode: suppressionEnforce}
+	hexID := "3f2a9c1b7d4e8f60a5b2c3d4e5f60718"
+	uuid := "3f2a9c1b-7d4e-4f60-a5b2-c3d4e5f60718"
+	for _, c := range []struct {
+		name, entity, raw, doc string
+		past                   int
+	}{
+		{"digest label", "FastlyPersonalToken", hexID, "md5: " + hexID, 1},
+		{"inside a link", "FastlyPersonalToken", hexID, "https://example.com/x?t=" + hexID, 1},
+		{"inside an identifier", "FastlyPersonalToken", hexID, "fastly-" + hexID + "-exporter", 1},
+		{"shape a label could overrule", "Atlassian", hexID, "actor " + hexID, 1},
+		{"UUID", "Privacy", uuid, "Jira Cloud ID: " + uuid, 0},
+		{"placeholder login password", customdetectors.URLLoginCredentialName, "password", "https://app:password@api.acme.io", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := []analyzeResult{{EntityType: c.entity, raw: c.raw}}
+			require.Empty(t, s.applySuppression(context.Background(), in, []byte(c.doc), nil), "within the budget")
+			defer func(b time.Duration) { vendorSuppressionBudget = b }(vendorSuppressionBudget)
+			vendorSuppressionBudget = 0
+			require.Len(t, s.applySuppression(context.Background(), in, []byte(c.doc), nil), c.past, "past the budget")
+		})
+	}
+}
+
+// Many distinct vendor findings in a request of the largest size take about the budget, not a search of the request each.
+func TestVendorRulesStayWithinBudgetForManyFindings(t *testing.T) {
+	s := &scanner{vendorMode: suppressionEnforce}
+	var doc strings.Builder
+	var in []analyzeResult
+	for i := 0; doc.Len() < maxBodyBytes-64; i++ {
+		sum := sha256.Sum256([]byte(strconv.Itoa(i)))
+		raw := hex.EncodeToString(sum[:16])
+		in = append(in, analyzeResult{EntityType: "FastlyPersonalToken", raw: raw})
+		doc.WriteString("fastly " + raw + "\n")
+	}
+	t0 := time.Now()
+	s.applySuppression(context.Background(), in, []byte(doc.String()), nil)
+	took := time.Since(t0)
+	t.Logf("%d findings in %s", len(in), took)
+	require.Less(t, took, vendorSuppressionBudget+time.Second)
 }
 
 // The budget's clock starts at the first suppression pass, so slow detection before it does not use it up.

@@ -180,6 +180,19 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	return true, rule.reason
 }
 
+// decideVendorByValue is the part of decideVendorSuppression that reads only the value, for findings past the budget.
+// A vetoable rule needs the text around the value, so it does not apply here and the finding is kept.
+func decideVendorByValue(f analyzeResult) (bool, string) {
+	if f.EntityType != customdetectors.URLLoginCredentialName && classify.IsUUIDish(f.raw) {
+		return true, reasonVendorStructuralUUID
+	}
+	rule, ok := vendorStructuralRules[f.EntityType]
+	if !ok || rule.vetoable || !rule.match(f.raw) {
+		return false, ""
+	}
+	return true, rule.reason
+}
+
 // wordOnlyPath reports a path made only of words, which is never a token whatever detector read it, unless the
 // detector pairs it with a key ID (an AWS secret may contain '/') or a credential label introduces it.
 func wordOnlyPath(f analyzeResult, data []byte) bool {
