@@ -223,6 +223,7 @@ const (
 )
 
 func (s *scanner) scan(ctx context.Context, data []byte, threshold float64) []analyzeResult {
+	ctx = withVendorBudget(ctx) // one budget for the whole request, decoded runs included
 	start := time.Now()
 	defer func() { scanDuration.Observe(time.Since(start).Seconds()) }()
 

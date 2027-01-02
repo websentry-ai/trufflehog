@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"net"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/classify"
 	"github.com/trufflesecurity/trufflehog/v3/cmd/analyzer/customdetectors"
+	regexp "github.com/wasilibs/go-re2"
 )
 
 const (
@@ -32,12 +36,17 @@ type vendorRule struct {
 	// Rules whose shape is decisively non-secret (code fragments, benign conn
 	// strings, placeholder URIs) are unconditional.
 	vetoable bool
+	// anyLabel widens the veto to camelCase, bare license: and escaped-JSON labels (IsCredentialLabel); kept off the
+	// older rules, where field names such as nextPageToken would undo their suppression.
+	anyLabel bool
 }
 
 var vendorStructuralRules = map[string]vendorRule{
 	"JiraToken":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Atlassian":                            {match: classify.IsAtlassianNoise, reason: reasonVendorStructuralNoise, vetoable: true},
 	"Box":                                  {match: classify.IsWordConcat, reason: reasonVendorStructuralNoise, vetoable: true},
+	"TomorrowIO":                           {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, anyLabel: true},
+	"MaxMindLicense":                       {match: classify.IsIdentifierName, reason: reasonVendorStructuralNoise, vetoable: true, anyLabel: true},
 	"Privacy":                              {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"Onesignal":                            {match: classify.IsUUIDish, reason: reasonVendorStructuralUUID, vetoable: true},
 	"URI":                                  {match: classify.IsPlaceholderURI, reason: reasonVendorStructuralNoise},
@@ -75,14 +84,6 @@ func isObjectLinkPath(v string) bool {
 var embeddedVendors = map[string]bool{
 	"FastlyPersonalToken": true,
 	"Box":                 true,
-}
-
-func isCuratedVendor(entity string) bool {
-	if embeddedVendors[entity] {
-		return true
-	}
-	_, ok := vendorStructuralRules[entity]
-	return ok
 }
 
 // "_" and "-" are word characters to \b, so box_token= hides "token" from the
@@ -169,12 +170,46 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	if !rule.match(f.raw) {
 		return false, ""
 	}
-	if rule.vetoable {
-		if !contextSuppressed(data, f.raw, alwaysBenignAt) || credentialSuffixLabeled(data, f.raw) {
-			return false, ""
-		}
+	label := classify.IsCredentialSuffixLabel
+	if rule.anyLabel {
+		label = classify.IsCredentialLabel
+	}
+	if rule.vetoable && credentialVetoed(data, f.raw, label) {
+		return false, ""
 	}
 	return true, rule.reason
+}
+
+// decideVendorByValue is the part of decideVendorSuppression that reads only the value, for findings past the budget.
+// A vetoable rule needs the text around the value, so it does not apply here and the finding is kept.
+func decideVendorByValue(f analyzeResult) (bool, string) {
+	if f.EntityType != customdetectors.URLLoginCredentialName && classify.IsUUIDish(f.raw) {
+		return true, reasonVendorStructuralUUID
+	}
+	rule, ok := vendorStructuralRules[f.EntityType]
+	if !ok || rule.vetoable || !rule.match(f.raw) {
+		return false, ""
+	}
+	return true, rule.reason
+}
+
+// wordOnlyPath reports a path made only of words, which is never a token whatever detector read it, unless the
+// detector pairs it with a key ID (an AWS secret may contain '/') or a credential label introduces it.
+func wordOnlyPath(f analyzeResult, data []byte) bool {
+	path := f.raw
+	if !strings.HasPrefix(path, "/") && bytes.Contains(data, []byte("/"+path)) {
+		path = "/" + path // a match that starts after the path's leading '/'
+	}
+	_, paired := secretPartsByEntity[f.EntityType]
+	// a label before either form keeps it: the bare value can be assigned apart from a slash-led copy
+	return !paired && classify.IsFilePath(path) && !credentialVetoed(data, path, classify.IsCredentialLabel) &&
+		!credentialVetoed(data, f.raw, classify.IsCredentialLabel)
+}
+
+// credentialVetoed reports a value that sits in a credential context or after a
+// credential label, where a shape rule that can overlap a real key must not apply.
+func credentialVetoed(data []byte, raw string, label func(before string) bool) bool {
+	return !contextSuppressed(data, raw, alwaysBenignAt) || labelledBefore(data, raw, label)
 }
 
 // credentialSuffixLabeled reports whether any occurrence of raw is preceded by a
@@ -182,6 +217,11 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 // credential checks miss. Used to keep vendor UUID findings that are labelled as
 // a real key.
 func credentialSuffixLabeled(data []byte, raw string) bool {
+	return labelledBefore(data, raw, classify.IsCredentialSuffixLabel)
+}
+
+// labelledBefore reports whether label holds for the text before any occurrence of raw.
+func labelledBefore(data []byte, raw string, label func(before string) bool) bool {
 	rb := []byte(raw)
 	if len(rb) == 0 {
 		return false
@@ -196,7 +236,7 @@ func credentialSuffixLabeled(data []byte, raw string) bool {
 		if lo < 0 {
 			lo = 0
 		}
-		if classify.IsCredentialSuffixLabel(string(data[lo:pos])) {
+		if label(string(data[lo:pos])) {
 			return true
 		}
 		off = pos + 1
@@ -242,6 +282,71 @@ func allOccurrences(data []byte, raw string, benign func(data []byte, pos int) b
 		off = pos + 1
 	}
 	return found
+}
+
+// dummyLogin reports a finding whose password is a never-working word (unused, fake, invalid) where every login in
+// the text with that password is to this machine (postgresql://app:unused@127.0.0.1/none): it opens nothing a leak
+// could expose. The word in a login to any other host, or one that cannot be read, keeps the finding.
+func dummyLogin(f analyzeResult, data []byte) bool {
+	pw, ok := dummyCandidate(f.raw)
+	// a bare word is a login's password only when a detector read it from a URL (not PGPASSWORD=fake)
+	if !ok || pw == f.raw && f.EntityType != customdetectors.URLLoginCredentialName && f.EntityType != customdetectors.DBConnectionURIName {
+		return false
+	}
+	n := 0
+	for _, m := range loginURL.FindAllSubmatchIndex(data, -1) {
+		if string(data[m[2]:m[3]]) != pw {
+			continue
+		}
+		if _, local, ok := parseLogin(string(data[m[0]:m[1]])); !ok || !local {
+			return false
+		}
+		n++
+	}
+	return n > 0 && n == bytes.Count(data, []byte(":"+pw+"@"))
+}
+
+// loginURL is a URL login, scheme://user:password@host[/path], JSON-escaped slashes included; group 1 is the password.
+var loginURL = regexp.MustCompile(`[A-Za-z][\w+.-]*:(?:\\?/){2}[^\s"'\x60<>@/:\\]*:([^\s"'\x60<>@/\\]*)@(?:[^\s"'\x60<>\\]|\\/)*`)
+
+// dummyCandidate returns the never-working password a finding holds: the finding itself, or the
+// password of a local login URL. A match that stops at its '@' leaves the host to the text check.
+func dummyCandidate(raw string) (string, bool) {
+	pw := raw
+	if strings.Contains(strings.ReplaceAll(raw, `\/`, "/"), "://") {
+		var local, ok bool
+		if pw, local, ok = parseLogin(raw); !ok || !local && !strings.HasSuffix(raw, "@") {
+			return "", false
+		}
+	}
+	return pw, classify.IsUnusedPassword(pw)
+}
+
+// parseLogin reads a non-web connection string with a plain username, no path or a plain database
+// name, and no parameters where a real password could hide; local reports a host on this machine.
+func parseLogin(raw string) (pw string, local, ok bool) {
+	raw = strings.TrimRight(strings.ReplaceAll(raw, `\/`, "/"), ".;,)\\") // a sentence's full stop, a statement's ;, a list's , a link's ) or an escaped quote's \
+	if len(raw) > 5 && strings.EqualFold(raw[:5], "jdbc:") {
+		raw = raw[5:]
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User == nil || strings.ContainsAny(raw, "?#;&=,%\\") ||
+		u.Path != "" && u.Path != "/" && !classify.IsPlainUsername(strings.Trim(u.Path, "/")) ||
+		slices.ContainsFunc(strings.Split(strings.ToLower(u.Scheme), "+"), func(p string) bool { return slices.Contains([]string{"http", "https", "ws", "wss"}, p) }) {
+		return "", false, false
+	}
+	pw, ok = u.User.Password()
+	if name := u.User.Username(); !ok || name != "" && !classify.IsPlainUsername(name) {
+		return "", false, false
+	}
+	// a port or path fixes the host: text joined on after the URL (" + DOMAIN, \u002e, "-prod") can only extend those
+	return pw, isLoopback(u.Hostname()) && (u.Port() != "" || u.Path != ""), true
+}
+
+// isLoopback reports a host on this machine.
+func isLoopback(host string) bool {
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return strings.EqualFold(host, "localhost") || ip != nil && ip.IsLoopback()
 }
 
 // inUserinfoAt is the credential slot of https://<user>[:<password>]@host, where a leaked clone token sits.

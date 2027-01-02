@@ -1,0 +1,129 @@
+name: Copy staging image to Azure
+
+on:
+  push:
+    branches: [staging]
+    paths:
+      - 'k8s/staging/values.yaml'
+      - '.github/workflows/azure-staging-image.yml'
+
+concurrency:
+  group: azure-staging-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: us-west-2
+  ECR: 228304386839.dkr.ecr.us-west-2.amazonaws.com
+  ACR: unboundstagingacr.azurecr.io
+  IMAGE: k8s/trufflehog
+
+jobs:
+  copy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      # Reads the branch, not the triggering commit, so a re-run of an old run copies the current release.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        timeout-minutes: 3
+        with:
+          ref: staging
+          persist-credentials: false
+
+      - name: Read the AWS staging tag
+        id: pin
+        run: |
+          pin="$(yq -r '.image.tag' k8s/staging/values.yaml)"
+          if ! [[ "$pin" =~ ^[0-9a-f]{40}@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image.tag in k8s/staging/values.yaml is not <commit>@<digest>: '$pin'"; exit 1
+          fi
+          echo "tag=$pin" >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        timeout-minutes: 3
+        with:
+          role-to-assume: arn:aws:iam::228304386839:role/unbound-dev-gha-ci
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: Azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        timeout-minutes: 5
+        with:
+          client-id: ea1cfb19-042a-424f-8c79-f9351f18bf91
+          tenant-id: 8b2ad64c-b8de-48d3-98fd-e802e9366ac0
+          subscription-id: 1e27d953-4593-4c58-886d-b3e238361955
+
+      - name: Copy the image and compare digests
+        timeout-minutes: 10
+        env:
+          PIN: ${{ steps.pin.outputs.tag }}
+        run: |
+          set -euo pipefail
+          aws ecr get-login-password | skopeo login --username AWS --password-stdin "$ECR"
+          az acr login --name "${ACR%%.*}" --expose-token --query accessToken --output tsv \
+            | skopeo login --username 00000000-0000-0000-0000-000000000000 --password-stdin "$ACR"
+
+          tag="${PIN%@*}" digest="${PIN#*@}"
+          acr_digest() { skopeo inspect --raw "docker://$ACR/$IMAGE:$tag" | sha256sum | awk '{print "sha256:" $1}'; }
+
+          if [ "$(acr_digest || true)" = "$digest" ]; then
+            echo "$IMAGE:$tag is already in Azure"; exit 0
+          fi
+          skopeo copy --preserve-digests --retry-times 3 "docker://$ECR/$IMAGE@$digest" "docker://$ACR/$IMAGE:$tag"
+          copied="$(acr_digest)"
+          if [ "$copied" != "$digest" ]; then
+            echo "::error::$IMAGE:$tag is $copied in Azure, expected $digest"; exit 1
+          fi
+          echo "$IMAGE:$tag copied"
+
+      - name: Commit the Azure tag for ArgoCD
+        timeout-minutes: 5
+        env:
+          PIN: ${{ steps.pin.outputs.tag }}
+          DEPLOY_PAT: ${{ secrets.DEPLOY_AUTOMATION_SECRET }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          PUSH_URL="https://x-access-token:${DEPLOY_PAT}@github.com/${GITHUB_REPOSITORY}.git"
+          git config user.name 'Unbound Automation'
+          git config user.email 'engg@unboundsecurity.ai'
+          azure=k8s/azure-staging/values.yaml
+
+          for attempt in 1 2 3 4 5; do
+            git fetch -q "$PUSH_URL" staging
+            git checkout -q -B azure-staging-image FETCH_HEAD
+            aws_tag="$(yq -r '.image.tag' k8s/staging/values.yaml)"
+            if [ "$aws_tag" != "$PIN" ]; then
+              echo "::notice::The AWS tag changed during the copy. The run for that change moves Azure."
+              exit 0
+            fi
+            sed -E "/^image:/,/^[^ #]/ s|^  tag:.*|  tag: \"$PIN\"|" "$azure" > "$azure.tmp" && mv "$azure.tmp" "$azure"
+            azure_tag="$(yq -r '.image.tag' "$azure")"
+            [ "$azure_tag" = "$PIN" ] || { echo "::error::could not write image.tag in $azure"; exit 1; }
+            if git diff --quiet; then echo "Azure already runs this tag"; exit 0; fi
+            git commit -q -a -m "chore(azure-staging): deploy trufflehog ${PIN%@*}" -m "$RUN_URL"
+            if git push -q "$PUSH_URL" HEAD:staging; then echo "Azure tag moved to ${PIN%@*}"; exit 0; fi
+            echo "Push rejected (attempt $attempt of 5), retrying on the new staging"
+            sleep 5
+          done
+          echo "::error::could not push the Azure tag to staging"
+          exit 1
+
+      - name: Report a failure to Slack
+        if: failure()
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          CHANNEL: ${{ vars.SLACK_STAGING_CHANNEL_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          response="$(curl -sS -m 30 -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer ${SLACK_BOT_TOKEN}" \
+            --data-urlencode "channel=${CHANNEL}" \
+            --data-urlencode "text=:x: *trufflehog image did not reach Azure staging.* Azure keeps its current image, AWS staging is not affected. <${RUN_URL}|run log>")" || true
+          if [ "$(jq -r '.ok' <<<"$response" 2>/dev/null)" != true ]; then
+            echo "::error::Slack did not accept the alert: $(jq -er '.error // empty' <<<"$response" 2>/dev/null || echo 'no valid response')"
+          fi

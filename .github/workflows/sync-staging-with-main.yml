@@ -40,43 +40,45 @@ jobs:
             echo "::error::could not diff origin/main...${REF} — refusing to sync rather than assume no divergence"
             return 1
           }
-          UNEXPECTED="$(printf '%s\n' "$FILES" | grep -v '^k8s/staging/values.yaml$' | grep -v '^$' || true)"
+          UNEXPECTED="$(printf '%s\n' "$FILES" | grep -vxE 'k8s/(azure-)?staging/values\.yaml' | grep -v '^$' || true)"
           if [ -n "$UNEXPECTED" ]; then
-            echo "::error::${REF} diverges from main with changes OUTSIDE k8s/staging/values.yaml:"
+            echo "::error::${REF} diverges from main with changes OUTSIDE k8s/staging/values.yaml and k8s/azure-staging/values.yaml:"
             printf '%s\n' "$UNEXPECTED" | awk '{print "::error::  " $0}'
             echo "::error::These commits never went through a PR into main. Resolve manually — do not force-push staging."
             return 1
           fi
 
           # The path alone is not enough: replicas, env vars, resources and
-          # image.repository all live in that same file, and an unreviewed edit
+          # image.repository all live in those same files, and an unreviewed edit
           # to any of them would pass a path-only check and be deployed by
           # ArgoCD. Require every changed line to be the image tag line.
-          RAW="$(git diff -U0 "origin/main...${REF}" -- k8s/staging/values.yaml)" || {
-            echo "::error::could not diff k8s/staging/values.yaml on ${REF} — refusing to sync"
-            return 1
-          }
-          CHANGED="$(printf '%s\n' "$RAW" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' || true)"
-          [ -n "$CHANGED" ] || return 0
+          for FILE in k8s/staging/values.yaml k8s/azure-staging/values.yaml; do
+            RAW="$(git diff -U0 "origin/main...${REF}" -- "$FILE")" || {
+              echo "::error::could not diff ${FILE} on ${REF} — refusing to sync"
+              return 1
+            }
+            CHANGED="$(printf '%s\n' "$RAW" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' || true)"
+            [ -n "$CHANGED" ] || continue
 
-          NONTAG="$(printf '%s\n' "$CHANGED" | grep -vE '^[+-][[:space:]]*tag:[[:space:]]' || true)"
-          if [ -n "$NONTAG" ]; then
-            echo "::error::${REF} changes k8s/staging/values.yaml beyond the image tag:"
-            printf '%s\n' "$NONTAG" | awk '{print "::error::  " $0}'
-            echo "::error::Only deploy tag commits may land directly on staging. Resolve manually."
-            return 1
-          fi
+            NONTAG="$(printf '%s\n' "$CHANGED" | grep -vE '^[+-][[:space:]]*tag:[[:space:]]' || true)"
+            if [ -n "$NONTAG" ]; then
+              echo "::error::${REF} changes ${FILE} beyond the image tag:"
+              printf '%s\n' "$NONTAG" | awk '{print "::error::  " $0}'
+              echo "::error::Only deploy tag commits may land directly on staging. Resolve manually."
+              return 1
+            fi
 
-          # And the tag it lands on must be an immutable sha — or "staging",
-          # the pre-cutover mutable string, which is what the first v2 deploy
-          # replaces and a v1 fallback would restore.
-          BADTAG="$(printf '%s\n' "$CHANGED" | grep -E '^\+' \
-                      | grep -vE '^\+[[:space:]]*tag:[[:space:]]*"?([0-9a-f]{40}(@sha256:[0-9a-f]{64})?|staging)"?[[:space:]]*$' || true)"
-          if [ -n "$BADTAG" ]; then
-            echo "::error::${REF} pins an image tag that is neither a 40-hex sha (optionally @sha256:<digest>) nor \"staging\":"
-            printf '%s\n' "$BADTAG" | awk '{print "::error::  " $0}'
-            return 1
-          fi
+            # And the tag it lands on must be an immutable sha — or "staging",
+            # the pre-cutover mutable string, which is what the first v2 deploy
+            # replaces and a v1 fallback would restore.
+            BADTAG="$(printf '%s\n' "$CHANGED" | grep -E '^\+' \
+                        | grep -vE '^\+[[:space:]]*tag:[[:space:]]*"?([0-9a-f]{40}(@sha256:[0-9a-f]{64})?|staging)"?[[:space:]]*$' || true)"
+            if [ -n "$BADTAG" ]; then
+              echo "::error::${REF} pins an image tag that is neither a 40-hex sha (optionally @sha256:<digest>) nor \"staging\":"
+              printf '%s\n' "$BADTAG" | awk '{print "::error::  " $0}'
+              return 1
+            fi
+          done
           return 0
         }
 
