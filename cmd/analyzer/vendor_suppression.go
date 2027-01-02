@@ -180,10 +180,12 @@ func decideVendorSuppression(f analyzeResult, data []byte) (bool, string) {
 	return true, rule.reason
 }
 
-// decideVendorByValue is the part of decideVendorSuppression that reads only the value, for findings past the budget.
+// decideVendorByValue is the part of the vendor rules that reads only the value, for findings past the budget.
 // A vetoable rule needs the text around the value, so it does not apply here and the finding is kept.
 func decideVendorByValue(f analyzeResult) (bool, string) {
-	if f.EntityType != customdetectors.URLLoginCredentialName && classify.IsUUIDish(f.raw) {
+	// a login's or connection string's password is a credential by its position, a UUID included
+	login := f.EntityType == customdetectors.URLLoginCredentialName || f.EntityType == customdetectors.DBConnectionURIName
+	if !login && classify.IsUUIDish(f.raw) {
 		return true, reasonVendorStructuralUUID
 	}
 	rule, ok := vendorStructuralRules[f.EntityType]
